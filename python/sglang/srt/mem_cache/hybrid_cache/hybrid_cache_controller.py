@@ -756,6 +756,7 @@ class HybridCacheController(BaseHiCacheController):
                 pool_transfers=pool_transfers or None,
             )
         )
+        self.write_queue[-1].tokenflow_owner = getattr(self, "tokenflow_owner", None)
         if flush:
             self.start_writing()
         return host_indices

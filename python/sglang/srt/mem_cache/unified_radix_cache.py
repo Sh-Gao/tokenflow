@@ -1569,6 +1569,20 @@ class UnifiedRadixCache(BasePrefixCache):
     def checkpoint(self, req: Req, *, up_to: int, **kwargs) -> None:
         if self.session.try_checkpoint(req, up_to=up_to, **kwargs):
             return
+        cc = self.cache_controller
+        segment = getattr(cc, "tokenflow_segment", 0)
+        if segment:
+            # Each checkpoint creates a native radix boundary with its own
+            # write ACK and path lock. A shared prefix keeps all other locks.
+            cc.tokenflow_owner = req.rid
+            start = req.kv.cache_protected_len
+            try:
+                for end in range(start + segment, up_to, segment):
+                    self.checkpoint_into_tree(req, up_to=end, **kwargs)
+                self.checkpoint_into_tree(req, up_to=up_to, **kwargs)
+            finally:
+                cc.tokenflow_owner = None
+            return
         self.checkpoint_into_tree(req, up_to=up_to, **kwargs)
 
     def checkpoint_into_tree(self, req: Req, *, up_to: int, **kwargs) -> None:
@@ -4191,7 +4205,7 @@ class UnifiedRadixCache(BasePrefixCache):
 
         if write_back:
             # Blocking: submit what is still queued, then wait for every ack.
-            cc.start_writing()
+            cc.start_writing(force=True)
             while self.ongoing_write_through:
                 for ack in cc.ack_write_queue:
                     ack.finish_event.synchronize()
