@@ -1523,6 +1523,51 @@ class Scheduler(
 
     def init_schedule_policy(self):
         # Init schedule policy and new token estimation
+        self.tokenflow = None
+        if get_schedule().enable_tokenflow:
+            from sglang.srt.managers.tokenflow import TokenFlow
+
+            assert get_parallel().tp_size == get_parallel().pp_size == 1, (
+                "TokenFlow requires TP=PP=1"
+            )
+            assert not self.attn_dp_enabled and not self.enable_overlap, (
+                "TokenFlow requires --disable-overlap-schedule and no DP attention"
+            )
+            assert get_disagg().disaggregation_mode == "null", (
+                "TokenFlow requires colocated serving"
+            )
+            assert self.spec_algorithm.is_none() and self.dllm_config is None, (
+                "TokenFlow requires ordinary autoregressive decoding"
+            )
+            assert not self.tree_cache.supports_mamba() and not self.is_hybrid_swa, (
+                "TokenFlow requires full attention"
+            )
+            assert self.enable_hierarchical_cache and self.enable_priority_scheduling, (
+                "TokenFlow requires --enable-hierarchical-cache --enable-priority-scheduling"
+            )
+            assert get_memory().hicache_write_policy == "write_through", (
+                "TokenFlow requires --hicache-write-policy write_through"
+            )
+            assert (
+                get_memory().hicache_host_memory_mode == "cache"
+                and not self.tree_cache.disable
+            ), "TokenFlow requires a host radix cache"
+            assert not get_memory().enable_unified_memory, (
+                "TokenFlow does not support unified memory"
+            )
+            assert (
+                not get_schedule().disable_priority_preemption
+                and not self.schedule_low_priority_values_first
+            ), "TokenFlow requires preemption with higher priorities first"
+            assert not get_memory().hicache_storage_backend, (
+                "Paper TokenFlow currently supports the GPU/CPU hierarchy only"
+            )
+            self.tokenflow = TokenFlow(
+                get_schedule(),
+                self.tree_cache,
+                self.max_total_num_tokens,
+                self.page_size,
+            )
         self.policy = SchedulePolicy(
             self.schedule_policy,
             self.tree_cache,
@@ -2183,6 +2228,8 @@ class Scheduler(
                 self.process_batch_result(batch, result)
             else:
                 # When the server is idle, do self-check and re-init some states.
+                if self.tokenflow is not None:
+                    self.tokenflow.flush_idle()
                 self._sched_idled = True
                 self.on_idle()
 
@@ -4230,6 +4277,8 @@ class Scheduler(
         self, running_batch: ScheduleBatch, last_batch: Optional[ScheduleBatch]
     ) -> NextBatchPlan:
         self.process_pending_chunked_abort()
+        if self.tokenflow is not None:
+            self.tokenflow.observe_transfers()
         self._process_hicache_events()
 
         staged = []
@@ -4307,8 +4356,31 @@ class Scheduler(
         if running_batch.batch_size() < running_bs:
             running_batch.batch_is_full = False
 
+        if self.tokenflow is not None:
+            victims = self.tokenflow.update(
+                running_batch.reqs, self.waiting_queue, self.chunked_req
+            )
+            if victims:
+                keep = []
+                for i, req in enumerate(running_batch.reqs):
+                    if req in victims:
+                        assert running_batch.release_req(
+                            i,
+                            len(running_batch.reqs) - len(victims),
+                            self.request_retirer,
+                        )
+                        self._add_request_to_queue(req, is_retracted=True)
+                    else:
+                        keep.append(i)
+                running_batch.filter_batch(keep_indices=keep)
+                running_batch.batch_is_full = False
+
         if self.dllm_config is not None:
             new_batch = self.get_new_batch_dllm(running_batch, staged)
+        elif self.tokenflow is not None and self.tokenflow.advance_load(
+            self.waiting_queue, running_batch.reqs, self.chunked_req
+        ):
+            new_batch = None
         elif self._should_defer_prefill(running_batch):
             new_batch = None
         else:
@@ -4587,7 +4659,13 @@ class Scheduler(
             prefill_tile_block_m=prefill_tile_block_m,
             request_retirer=self.request_retirer,
             kv_awaiting_transfer=bool(self.disagg_prefill_transfer_queue),
+            tokenflow_output_limits=(
+                self.tokenflow.output_limits if self.tokenflow is not None else None
+            ),
         )
+        if self.tokenflow is not None:
+            # The working-set controller already chose safe victims this step.
+            adder.tokenflow_preemption_ready = False
 
         # The request between two chunks: in chunked_reqs, not in waiting_queue.
         resumed_req = self.chunked_req
@@ -4636,6 +4714,8 @@ class Scheduler(
         unschedulable: List[Req] = []
         # Get requests from the waiting queue to a new prefill batch
         for req in self.waiting_queue:
+            if self.tokenflow is not None and req.rid not in self.tokenflow.allowed:
+                continue
             # A spent pass budget admits no one, even before the first
             # candidate: the resumed chunk or mixed decode rows can spend it.
             if adder.budget_state() == AddReqResult.OTHER:
@@ -4701,6 +4781,10 @@ class Scheduler(
             # queued drops the copy its match staged.
             defer_cow_slot = shares_memory(self.token_to_kv_pool_allocator)
             req.init_next_round_input(self.tree_cache, defer_cow_slot=defer_cow_slot)
+            if self.tokenflow is not None:
+                mode = self.tokenflow.prepare_resume(req)
+                if mode == "wait" or self.tokenflow.partition_prefill(req, adder, mode):
+                    continue
             if adder.should_defer(req):
                 if defer_cow_slot:
                     self._drop_unadmitted_match(req)
@@ -5242,6 +5326,8 @@ class Scheduler(
     ) -> Union[GenerationBatchResult, EmbeddingBatchResult]:
         """Run a batch."""
         launch = self._on_step_launch(batch)
+        if self.tokenflow is not None:
+            self.tokenflow.begin_forward(batch)
 
         if self.forward_sleep_time is not None:
             logger.info(f"Scheduler.run_batch sleep {self.forward_sleep_time}s")
@@ -5477,9 +5563,13 @@ class Scheduler(
                         req.lora_id for req in self._get_all_pp_reqs()
                     }
                 self.resolve_forward_inputs(batch, self.future_map)
+                if self.tokenflow is not None:
+                    self.tokenflow.begin_compute(batch)
                 batch_result = self.model_worker.forward_batch_generation(
                     batch, **kwargs
                 )
+                if self.tokenflow is not None:
+                    self.tokenflow.compute_end.record()
                 if batch_result.has_sampled_token_ids:
                     # Non-spec: relay via future_map, gathered next iter.
                     self._relay_forward_payload(
@@ -5759,8 +5849,11 @@ class Scheduler(
             self.batch_result_processor.process_batch_result_idle(batch, result)
         self._on_step_processed(batch, result)
 
-        # Submit this batch's queued host backups before the next scheduler step.
-        self.tree_cache.flush_pending_backups()
+        if self.tokenflow is not None:
+            self.tokenflow.end_forward(batch)
+            self.tokenflow.checkpoint(batch.reqs)
+        else:
+            self.tree_cache.flush_pending_backups()
 
         self._record_step_counters(batch, result)
 

@@ -662,6 +662,7 @@ class PrefillAdder:
         prefill_tile_block_m: int = 64,
         request_retirer: Optional[RequestRetirer] = None,
         kv_awaiting_transfer: bool = False,
+        tokenflow_output_limits: Optional[Dict[str, int]] = None,
     ):
         self.page_size = page_size
         # DCP donates a checkpoint only on the kernel chunk grid. A cut off
@@ -682,6 +683,7 @@ class PrefillAdder:
         # Finished prefills hold KV until decode pulls it (PD prefill).
         self.kv_awaiting_transfer = kv_awaiting_transfer
         self.new_token_ratio = new_token_ratio
+        self.tokenflow_output_limits = tokenflow_output_limits
         self.rem_input_tokens = rem_input_tokens - num_mixed_decode_tokens
         self.rem_chunk_tokens = rem_chunk_tokens
         self.chunked_req_limit: Optional[int] = None
@@ -712,6 +714,7 @@ class PrefillAdder:
         self.req_states = None
         self.can_run_list = []
         self.preempt_list = []
+        self.tokenflow_preemption_ready = True
         self.new_chunked_req = None
         # The unfinished chunked request could not run this pass; only one is
         # tracked, and others would take its room, so none is admitted.
@@ -807,6 +810,8 @@ class PrefillAdder:
         )
 
     def _get_running_request_total_token_offset(self, req: Req) -> int:
+        if self.tokenflow_output_limits is not None:
+            return self._swa_new_tokens(req)
         # Fixed-length requests cannot benefit from the early-EOS estimate.
         ratio = 1.0 if req.sampling_params.ignore_eos else self.new_token_ratio
         return (
@@ -830,8 +835,11 @@ class PrefillAdder:
         the remaining-then-clip order of add_one_req's max_new: clip-then-subtract
         would zero out a request that has already generated >= CLIP tokens but
         still has a long decode ahead, under-reserving its window."""
+        output_limit = req.sampling_params.max_new_tokens
+        if self.tokenflow_output_limits is not None:
+            output_limit = min(output_limit, self.tokenflow_output_limits[req.rid])
         return min(
-            max(req.sampling_params.max_new_tokens - len(req.output_ids), 0),
+            max(output_limit - len(req.output_ids), 0),
             CLIP_MAX_NEW_TOKENS,
         )
 
@@ -1999,7 +2007,7 @@ class PrefillAdder:
         Preempt running requests to serve the new request if the priority threshold is met and token count sum is verified.
         Returns True if preemption was committed, and the new request can be scheduled.
         """
-        if self.chunked_req_waits:
+        if not self.tokenflow_preemption_ready or self.chunked_req_waits:
             # The pass admits no one while the unfinished chunked request
             # waits, so a preempted request would gain the new one nothing.
             return False

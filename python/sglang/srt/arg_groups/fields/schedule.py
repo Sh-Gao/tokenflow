@@ -110,6 +110,48 @@ class Schedule(msgspec.Struct):
         bool,
         "Enable priority scheduling. Requests with higher priority integer values will be scheduled first by default.",
     ] = False
+    enable_tokenflow: A[
+        bool, "Enable the paper-based TokenFlow working-set scheduler and KV transfers."
+    ] = False
+    tokenflow_interval: A[float, "TokenFlow rescheduling interval in seconds."] = 1.0
+    tokenflow_output_speed: A[
+        float, "Default TokenFlow consumer speed in tokens per second."
+    ] = 20.0
+    tokenflow_buffer_conservativeness: A[
+        float, "Safety factor for buffers covering eviction, loading and scheduling."
+    ] = 1.0
+    tokenflow_working_set_lambda: A[
+        float, "Working-set relaxation coefficient in paper Equation 5."
+    ] = 0.5
+    tokenflow_buffer_penalty: A[float, "Buffer penalty weight in marginal utility."] = (
+        1.0
+    )
+    tokenflow_ablation: A[
+        str,
+        Arg(
+            help="Disable one TokenFlow mechanism for controlled ablation experiments.",
+            choices=[
+                "none",
+                "native-scheduler",
+                "no-working-set",
+                "no-safety",
+                "no-capacity",
+                "no-buffer-utility",
+                "no-local-search",
+                "no-score-io",
+                "always-load",
+                "no-proactive-write",
+                "no-write-reorder",
+                "no-transfer-budget",
+                "serial-io",
+                "no-slice-budget",
+                "no-pressure-gate",
+                "no-urgent-resume",
+                "no-prefill-partition",
+                "no-load-evict-overlap",
+            ],
+        ),
+    ] = "none"
     disable_priority_preemption: A[
         bool,
         "Disable priority scheduling preemption.",

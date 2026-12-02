@@ -13,7 +13,7 @@ from sglang.srt.mem_cache.common import (
     discard_kv_cache_backup,
     release_kv_cache,
 )
-from sglang.srt.runtime_context import get_disagg
+from sglang.srt.runtime_context import get_disagg, get_schedule
 
 logger = logging.getLogger(__name__)
 
@@ -127,7 +127,13 @@ class RequestRetirer:
             resumable = req.resumable_by_rebootstrap
         # TODO (csy): for preempted requests, we may want to insert into the tree
         if req.kv.holds_kv or req.kv.holds_mamba:
-            release_kv_cache(req, self.tree_cache, checkpoint=False)
+            checkpoint = get_schedule().enable_tokenflow
+            release_kv_cache(req, self.tree_cache, checkpoint=checkpoint)
+            if checkpoint:
+                # Pending-copy tree locks protect the tail; completed backups can
+                # be reclaimed while unrelated loads/compute continue.
+                self.tree_cache.flush_pending_backups()
+                logger.info("TokenFlow checkpointed retraction: rid=%s", req.rid)
         return resumable
 
     def abort_retracted(self, req: Req, *, reason: FINISH_ABORT) -> None:
