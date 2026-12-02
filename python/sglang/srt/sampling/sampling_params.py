@@ -264,6 +264,16 @@ class SamplingParams(msgspec.Struct, kw_only=True, array_like=True):
 
     def verify(self, vocab_size):
         validate_n(self.n)
+        if self.custom_params and "output_speed" in self.custom_params:
+            speed = self.custom_params["output_speed"]
+            if (
+                type(speed) not in (int, float)
+                or not math.isfinite(speed)
+                or speed <= 0
+            ):
+                raise ValueError(
+                    "custom_params.output_speed must be a positive finite number."
+                )
         if self.beam_width is not None and self.beam_width < 1:
             raise ValueError(f"beam_width must be at least 1, got {self.beam_width}.")
         if not math.isfinite(self.temperature) or self.temperature < 0.0:
