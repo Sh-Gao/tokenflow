@@ -1,5 +1,7 @@
 # SGLang: Fast inference for LLMs and multimodal models
 
+本工作树包含 TokenFlow 论文机制重建。[实现与重放说明](benchmark/tokenflow_paper/README.md) · [Llama‑3‑8B 实验](../tokenflow/results/20261201-paper-complete/report.md) · [Qwen3‑8B 实验](../tokenflow/results/20261201-qwen3-8b-paper-complete/report.md)
+
 <p align="center" id="sglangtop">
 <img src="https://raw.githubusercontent.com/sgl-project/sglang/main/assets/logo.png" alt="SGLang" width="400">
 </p>
