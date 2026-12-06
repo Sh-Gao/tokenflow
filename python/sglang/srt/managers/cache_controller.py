@@ -130,6 +130,7 @@ class CacheOperation:
         self.host_indices = host_indices
         self.device_indices = device_indices
         self.node_ids = [node_id]
+        # 记录发起这次备份的请求，等真正提交时再查它的缓冲余额。普通缓存操作没有请求标签。
         self.tokenflow_owner = None
         self.data = None
         self.pool_transfers = pool_transfers
@@ -193,13 +194,14 @@ class CacheOperation:
         return self.priority < other.priority
 
     def take_prefix(self, count: int) -> CacheOperation:
-        """Split a FULL-KV write, publishing its node only after the last piece."""
+        """从整段 KV 写回中取出前 count 个 token 的拷贝，余下的索引留在原操作中。"""
         assert not self.pool_transfers and 0 < count < len(self.device_indices)
         prefix = CacheOperation(
             self.host_indices[:count], self.device_indices[:count], -1, self.priority
         )
+        # 比如节点有 64 个 token，现有预算 48。返回的片只搬前 48 个，尾部 16 个
+        # 留在原操作里并保留节点 ID。同一写回流按序执行，树看到最后一片的 ACK 才能解锁。
         prefix.node_ids = []
-        prefix.tokenflow_owner = self.tokenflow_owner
         self.host_indices = self.host_indices[count:]
         self.device_indices = self.device_indices[count:]
         return prefix
@@ -216,7 +218,6 @@ class HiCacheAck(NamedTuple):
     # Total bytes moved by the op across all pools, including draft piggyback
     # and sidecar transfers that the per-pool token counts exclude.
     num_bytes: int = 0
-    tokenflow_owners: tuple = ()
 
 
 @dataclass
@@ -1094,36 +1095,27 @@ class HiCacheController:
         if len(self.write_queue) == 0:
             return
 
+        # TokenFlow 的预算以 KV token 数计。0 表示先排队，force 用于必须排空队列的清理。
         budget = getattr(self, "tokenflow_write_budget", None)
         if budget is not None and not force:
             if budget <= 0:
                 return
-            if getattr(self, "tokenflow_reorder", False):
-                states = self.tokenflow_states
-                retiring = self.tokenflow_retiring
 
-                def write_order(op):
-                    owner = op.tokenflow_owner
-                    tokens = states[owner].tokens if owner in states else 0
-                    # A retiring path is evictable leaf first. An ACK on its
-                    # suffix can release pages while the ancestors are copying.
-                    return (-tokens, -op.id if owner in retiring else op.id)
-
-                old_head = self.write_queue[0]
-                self.write_queue.sort(key=write_order)
-                self.tokenflow_transfer_counts["queue_head_changes"] += (
-                    old_head is not self.write_queue[0]
+            def write_order(op):
+                owner = op.tokenflow_owner
+                state = self.tokenflow_states.get(owner)
+                # 先写缓冲多的流。同一撤下请求的尾段创建得晚，先写它可以先释放树的叶页。
+                return (
+                    -state.tokens if state else 0,
+                    -op.id if owner in self.tokenflow_retiring else op.id,
                 )
+
+            # 排序发生在提交前。排队期间虚拟缓冲还在变化，因此每个新窗口都重新读请求的余额。
+            self.write_queue.sort(key=write_order)
             pieces = []
             while self.write_queue and budget > 0:
+                # 一批可装多个整段。若最后一段超出预算，就只提交放得下的前缀。
                 first = self.write_queue[0]
-                if (
-                    getattr(self, "tokenflow_serial_recovery", False)
-                    and first.tokenflow_owner in self.tokenflow_retiring
-                    and getattr(self, "tokenflow_read_event", None) is not None
-                    and not self.tokenflow_read_event.query()
-                ):
-                    break
                 count = min(budget, len(first.device_indices))
                 pieces.append(
                     self.write_queue.pop(0)
@@ -1132,20 +1124,11 @@ class HiCacheController:
                 )
                 budget -= count
             self.tokenflow_write_budget = budget
-            if not pieces:
-                return
         else:
+            # 未启用 TokenFlow，或清理时强制排空，就走原生的整队列合并写回。
             pieces, self.write_queue = self.write_queue, []
         op = CacheOperation.merge_ops(pieces)
         host_indices, device_indices, pool_transfers = self._move_write_operation(op)
-
-        if budget is not None:
-            self.tokenflow_transfer_counts["write_submissions"] += 1
-            self.tokenflow_transfer_counts["write_tokens"] += len(op.device_indices)
-            self.tokenflow_transfer_counts["partial_write_submissions"] += sum(
-                not piece.node_ids for piece in pieces
-            )
-            self.tokenflow_transfer_counts["forced_write_submissions"] += force
 
         if self.write_fence_stream is not None:
             # The copy may read KV a forward is still writing: under overlap
@@ -1158,9 +1141,6 @@ class HiCacheController:
 
         transfers = self._l2_transfers(host_indices, device_indices, pool_transfers)
         completion = self.l2_transfer_engine.submit_device_to_host(transfers)
-        if getattr(self, "tokenflow_serial_io", False):
-            completion.finish_event.synchronize()
-            self.tokenflow_transfer_counts["serial_write_waits"] += 1
 
         if self.kv_storage is not None:
             self.kv_storage.record_host_transfer(
@@ -1172,9 +1152,6 @@ class HiCacheController:
                 start_event=completion.start_event,
                 finish_event=completion.finish_event,
                 node_ids=op.node_ids,
-                tokenflow_owners=tuple({p.tokenflow_owner for p in pieces})
-                if budget is not None
-                else (),
                 num_tokens=len(op.device_indices),
                 timing_enabled=completion.timing_enabled,
                 num_tokens_by_pool=self._num_tokens_by_pool(op),
@@ -1310,6 +1287,9 @@ class HiCacheController:
         transfers = self._l2_load_transfers(
             host_indices, device_indices, pool_transfers
         )
+        # 上层前缀树决定本次要恢复哪段历史，这里按搬运预算拆分源和目标的索引。
+        # 例如 host_indices[i] 和 device_indices[i] 是同一个 token 的两个位置，
+        # 两侧切片边界必须相同。所有片仍经同一次原生提交，沿用逐层完成信号。
         chunk = getattr(self, "tokenflow_load_chunk", 0)
         if chunk:
             transfers = [
@@ -1320,20 +1300,12 @@ class HiCacheController:
                 for transfer in transfers
                 for i in range(0, len(transfer.device_indices), chunk)
             ]
-            self.tokenflow_transfer_counts["load_chunks"] += len(transfers)
-            self.tokenflow_transfer_counts["load_tokens"] += len(op.device_indices)
-            self.tokenflow_transfer_counts["loads_with_pending_writes"] += bool(
-                self.write_queue or self.ack_write_queue
-            )
         completion = self.l2_transfer_engine.submit_host_to_device(
             transfers,
             start_event=producer_event.start_event,
             on_layer_done=producer_event.complete,
             transfer_layer_id_max=self.transfer_layer_id_max,
         )
-        if getattr(self, "tokenflow_serial_io", False):
-            completion.finish_event.synchronize()
-            self.tokenflow_transfer_counts["serial_load_waits"] += 1
 
         if self.kv_storage is not None:
             self.kv_storage.record_host_transfer(

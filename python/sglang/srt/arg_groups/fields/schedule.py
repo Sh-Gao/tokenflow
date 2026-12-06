@@ -110,48 +110,33 @@ class Schedule(msgspec.Struct):
         bool,
         "Enable priority scheduling. Requests with higher priority integer values will be scheduled first by default.",
     ] = False
+    # 总开关。在命令行传 --enable-tokenflow，Scheduler 才会创建下面这套流式调度策略。
     enable_tokenflow: A[
         bool, "Enable the paper-based TokenFlow working-set scheduler and KV transfers."
     ] = False
+    # 一次 decode 通常只给每条流生成一个 token。一个调度时间片可包含许多次 decode，
+    # 策略在片内沿用选择，到期或用尽预留的 KV 时重新规划。这里的单位是秒。
     tokenflow_interval: A[float, "TokenFlow rescheduling interval in seconds."] = 1.0
+    # 默认预计用户每秒读多少个 token。请求可用 sampling_params.custom_params.output_speed
+    # 覆盖这个数，例如 10 代表 50 个未读 token 预计还能读 5 秒。
     tokenflow_output_speed: A[
         float, "Default TokenFlow consumer speed in tokens per second."
     ] = 20.0
+    # 暂停前，缓冲要覆盖“写回 + 等一片 + 载回”耗时的这个倍数，越大越谨慎。
     tokenflow_buffer_conservativeness: A[
         float, "Safety factor for buffers covering eviction, loading and scheduling."
     ] = 1.0
+    # 0 到 1。当前运行数低于显存估算的容量时，值越大，本次工作集扩张越慢。
     tokenflow_working_set_lambda: A[
         float, "Working-set relaxation coefficient in paper Equation 5."
     ] = 0.5
+    # 效用分数中缓冲见底和卡顿的权重，越大越愿意照顾缓冲即将耗尽的流。
     tokenflow_buffer_penalty: A[float, "Buffer penalty weight in marginal utility."] = (
         1.0
     )
-    tokenflow_ablation: A[
-        str,
-        Arg(
-            help="Disable one TokenFlow mechanism for controlled ablation experiments.",
-            choices=[
-                "none",
-                "native-scheduler",
-                "no-working-set",
-                "no-safety",
-                "no-capacity",
-                "no-buffer-utility",
-                "no-local-search",
-                "no-score-io",
-                "always-load",
-                "no-proactive-write",
-                "no-write-reorder",
-                "no-transfer-budget",
-                "serial-io",
-                "no-slice-budget",
-                "no-pressure-gate",
-                "no-urgent-resume",
-                "no-prefill-partition",
-                "no-load-evict-overlap",
-            ],
-        ),
-    ] = "none"
+    tokenflow_checkpoint_threshold: A[
+        int, "Minimum pending full-page KV tokens per request for a decode checkpoint."
+    ] = 512
     disable_priority_preemption: A[
         bool,
         "Disable priority scheduling preemption.",

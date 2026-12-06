@@ -1,3 +1,5 @@
+"""验证请求从 API 传到调度器、从运行批撤下，以及向原生准入器申请 KV 的边界。"""
+
 import unittest
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
@@ -18,6 +20,7 @@ register_cpu_ci(est_time=10, suite="base-a-test-cpu")
 
 class TestTokenFlowLifecycle(unittest.TestCase):
     def test_fixed_length_admission_uses_slice_without_truncating_output(self):
+        # 时间片只改变还要留多少显存。用户要求的总输出长度在追加 token 后仍为 1000。
         adder = PrefillAdder.__new__(PrefillAdder)
         adder.new_token_ratio = 0.2
         adder.tokenflow_output_limits = {"r": 164}
@@ -35,6 +38,7 @@ class TestTokenFlowLifecycle(unittest.TestCase):
         self.assertEqual(adder._get_running_request_total_token_offset(req), 880)
 
     def test_native_prefill_charge_matches_slice_capacity(self):
+        # 原生组批用 512 个输入、64 个本片输出和 16 个对齐开销计算出 592 个槽。
         adder = PrefillAdder.__new__(PrefillAdder)
         adder.tokenflow_output_limits = {"r": 64}
         adder.per_req_token_overhead = 16
@@ -55,6 +59,7 @@ class TestTokenFlowLifecycle(unittest.TestCase):
         reset_context()
 
     def test_retraction_checkpoints_without_global_write_wait(self):
+        # 撤下请求时先交给前缀树，再尝试提交搬运，让其他请求在拷贝期间继续执行。
         publish(ServerArgs(model_path="dummy", enable_tokenflow=True), role="test")
         calls = []
         cache = Mock()
@@ -73,6 +78,7 @@ class TestTokenFlowLifecycle(unittest.TestCase):
         cache.writing_check.assert_not_called()
 
     def test_disabled_retraction_does_not_copy(self):
+        # 关闭 TokenFlow 时，普通撤回沿用原生释放路径。
         publish(ServerArgs(model_path="dummy"), role="test")
         cache = Mock()
         req = SimpleNamespace(
@@ -84,12 +90,14 @@ class TestTokenFlowLifecycle(unittest.TestCase):
         cache.writing_check.assert_not_called()
 
     def test_interval_gate_does_not_touch_running_batch(self):
+        # TokenFlow 已负责本轮抢占时，原生优先级逻辑不能再次撤下运行中的请求。
         adder = PrefillAdder.__new__(PrefillAdder)
         adder.tokenflow_preemption_ready = False
-        # The interval gate must return before inspecting or releasing any rows.
+        # 传入空对象即可检验是否提前返回。若继续尝试原生抢占，就会访问对象缺少的请求字段。
         self.assertFalse(adder.preempt_to_schedule(object()))
 
     def test_output_speed_validation(self):
+        # 逐个检查请求中的消费速度取值，遗漏该字段时允许使用服务默认值。
         for speed in (0, -1, float("inf"), float("nan"), "20", True, None):
             with self.subTest(speed=speed), self.assertRaises(ValueError):
                 SamplingParams(custom_params={"output_speed": speed}).verify(128)
@@ -97,6 +105,7 @@ class TestTokenFlowLifecycle(unittest.TestCase):
         SamplingParams().verify(128)
 
     def test_output_speed_survives_http_schema_and_scheduler_ipc(self):
+        # 检验阅读速度能经过 API 解析和进程间序列化，一直送到调度器。
         api = ApiSamplingParams.from_json_value(
             {"custom_params": {"output_speed": 15.0}}
         )

@@ -335,6 +335,7 @@ from sglang.srt.managers.scheduler_components.weight_updater import (
 )
 from sglang.srt.managers.scheduler_input_blocker import SchedulerInputBlocker
 from sglang.srt.managers.scheduler_pp_mixin import SchedulerPPMixin
+from sglang.srt.managers.tokenflow import TokenFlow
 from sglang.srt.managers.utils import (
     EmbeddingBatchResult,
     GenerationBatchResult,
@@ -519,6 +520,7 @@ class Scheduler(
     # overrides init_load_publisher (which would otherwise not set it).
     _last_stall_publish_ts: float = float("-inf")
     kv_checksum_computer: Optional[KvChecksumComputer] = None
+    tokenflow: Optional[TokenFlow] = None
     # Unlimited-OCR collaborators; None for every other model.
     uocr_runtime: Optional[UocrSchedulerRuntime] = None
     resolve_forward_inputs = staticmethod(resolve_forward_inputs)
@@ -1523,10 +1525,10 @@ class Scheduler(
 
     def init_schedule_policy(self):
         # Init schedule policy and new token estimation
-        self.tokenflow = None
+        # 服务启动时创建一份策略，跨批次保存请求的阅读进度以及计算和搬运的实测速率。
         if get_schedule().enable_tokenflow:
-            from sglang.srt.managers.tokenflow import TokenFlow
-
+            # 这一实现按单卡全注意力、自回归生成和同一调度循环计时。
+            # 关闭的是 CPU 的跨批 overlap 调度，GPU 的计算流和 KV 搬运流仍可并行。
             assert get_parallel().tp_size == get_parallel().pp_size == 1, (
                 "TokenFlow requires TP=PP=1"
             )
@@ -1542,6 +1544,7 @@ class Scheduler(
             assert not self.tree_cache.supports_mamba() and not self.is_hybrid_swa, (
                 "TokenFlow requires full attention"
             )
+            # 用 HiCache 的主存副本恢复前缀，并通过 SGLang 原有的优先级传递本片顺序。
             assert self.enable_hierarchical_cache and self.enable_priority_scheduling, (
                 "TokenFlow requires --enable-hierarchical-cache --enable-priority-scheduling"
             )
@@ -2229,6 +2232,7 @@ class Scheduler(
             else:
                 # When the server is idle, do self-check and re-init some states.
                 if self.tokenflow is not None:
+                    # 没有模型批次时也给缓存队列一次写回机会，避免尾部一直滞留在 GPU。
                     self.tokenflow.flush_idle()
                 self._sched_idled = True
                 self.on_idle()
@@ -4278,6 +4282,7 @@ class Scheduler(
     ) -> NextBatchPlan:
         self.process_pending_chunked_abort()
         if self.tokenflow is not None:
+            # 先读取已完成传输的计时，再让原生 HiCache 消费并移除这些 ACK。
             self.tokenflow.observe_transfers()
         self._process_hicache_events()
 
@@ -4357,6 +4362,8 @@ class Scheduler(
             running_batch.batch_is_full = False
 
         if self.tokenflow is not None:
+            # update 决定谁该暂时让出 GPU。原生 release_req 负责保存可复用 KV 和释放请求槽，
+            # 再把请求放回等待队列。filter_batch 同步收紧批次中的请求列表和张量索引。
             victims = self.tokenflow.update(
                 running_batch.reqs, self.waiting_queue, self.chunked_req
             )
@@ -4364,11 +4371,14 @@ class Scheduler(
                 keep = []
                 for i, req in enumerate(running_batch.reqs):
                     if req in victims:
-                        assert running_batch.release_req(
+                        # i 是这条请求在当前批次中的行号。先用旧行号撤回，再统一按 keep
+                        # 过滤张量，这样同一批中稍后处理的请求仍能找到自己的 KV 行。
+                        resumable = running_batch.release_req(
                             i,
                             len(running_batch.reqs) - len(victims),
                             self.request_retirer,
                         )
+                        assert resumable
                         self._add_request_to_queue(req, is_retracted=True)
                     else:
                         keep.append(i)
@@ -4380,6 +4390,8 @@ class Scheduler(
         elif self.tokenflow is not None and self.tokenflow.advance_load(
             self.waiting_queue, running_batch.reqs, self.chunked_req
         ):
+            # 有一段 CPU 前缀刚提交或正在载回。本轮把新 prefill 留空，下面仍会检查
+            # running_batch，已经驻留在 GPU 上的其他请求可以趁搬运时再生成一个 token。
             new_batch = None
         elif self._should_defer_prefill(running_batch):
             new_batch = None
@@ -4659,12 +4671,13 @@ class Scheduler(
             prefill_tile_block_m=prefill_tile_block_m,
             request_retirer=self.request_retirer,
             kv_awaiting_transfer=bool(self.disagg_prefill_transfer_queue),
+            # 把规划用的同一份显存预算交给负责实际接纳请求的 PrefillAdder。
             tokenflow_output_limits=(
                 self.tokenflow.output_limits if self.tokenflow is not None else None
             ),
         )
         if self.tokenflow is not None:
-            # The working-set controller already chose safe victims this step.
+            # 本轮的抢占已由工作集策略处理，避免原生优先级再把选中的请求撤下。
             adder.tokenflow_preemption_ready = False
 
         # The request between two chunks: in chunked_reqs, not in waiting_queue.
@@ -4714,6 +4727,8 @@ class Scheduler(
         unschedulable: List[Req] = []
         # Get requests from the waiting queue to a new prefill batch
         for req in self.waiting_queue:
+            # allowed 只授予本片尝试入批的资格。后面的 add_one_req 还要检查真实 KV 余量、
+            # 请求槽和分块预算，只有通过准入的请求才会离开等待队列进入新批次。
             if self.tokenflow is not None and req.rid not in self.tokenflow.allowed:
                 continue
             # A spent pass budget admits no one, even before the first
@@ -4782,9 +4797,7 @@ class Scheduler(
             defer_cow_slot = shares_memory(self.token_to_kv_pool_allocator)
             req.init_next_round_input(self.tree_cache, defer_cow_slot=defer_cow_slot)
             if self.tokenflow is not None:
-                mode = self.tokenflow.prepare_resume(req)
-                if mode == "wait" or self.tokenflow.partition_prefill(req, adder, mode):
-                    continue
+                self.tokenflow.prepare_resume(req)
             if adder.should_defer(req):
                 if defer_cow_slot:
                     self._drop_unadmitted_match(req)
@@ -5327,6 +5340,7 @@ class Scheduler(
         """Run a batch."""
         launch = self._on_step_launch(batch)
         if self.tokenflow is not None:
+            # 主机时钟记录整批的耗时和工作量，供 decode 吞吐、prefill 重算代价估算使用。
             self.tokenflow.begin_forward(batch)
 
         if self.forward_sleep_time is not None:
@@ -5564,11 +5578,13 @@ class Scheduler(
                     }
                 self.resolve_forward_inputs(batch, self.future_map)
                 if self.tokenflow is not None:
+                    # 在模型流开始时打点，并向独立的写回流发出本窗口容得下的拷贝。
                     self.tokenflow.begin_compute(batch)
                 batch_result = self.model_worker.forward_batch_generation(
                     batch, **kwargs
                 )
                 if self.tokenflow is not None:
+                    # 在同一模型流上记录终点，设备实际执行到这里后才能读出窗口长度。
                     self.tokenflow.compute_end.record()
                 if batch_result.has_sampled_token_ids:
                     # Non-spec: relay via future_map, gathered next iter.
@@ -5850,8 +5866,12 @@ class Scheduler(
         self._on_step_processed(batch, result)
 
         if self.tokenflow is not None:
+            # 上面的结果处理器已经把本批产出的采样 ID 加入 req.output_ids，下一轮按新长度
+            # 更新虚拟缓冲。此处给已提交的整页 KV 建立备份，供下个计算窗口选择并提交搬运。
             self.tokenflow.end_forward(batch)
-            self.tokenflow.checkpoint(batch.reqs)
+            self.tokenflow.checkpoint(
+                batch.reqs, is_decode=batch.forward_mode.is_decode()
+            )
         else:
             self.tree_cache.flush_pending_backups()
 

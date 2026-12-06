@@ -756,6 +756,8 @@ class HybridCacheController(BaseHiCacheController):
                 pool_transfers=pool_transfers or None,
             )
         )
+        # 前缀树只在本次 checkpoint 期间标记请求。将 rid 复制到写队列项，下一批按
+        # 这个 rid 查最新缓冲余额。op.node_ids 单独记录拷贝完成时需要通知的树节点。
         self.write_queue[-1].tokenflow_owner = getattr(self, "tokenflow_owner", None)
         if flush:
             self.start_writing()

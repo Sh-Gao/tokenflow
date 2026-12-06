@@ -107,7 +107,7 @@ class RequestRetirer:
             release_kv_cache(req, self.tree_cache, checkpoint=checkpoint)
 
     def retract(self, req: Req, *, offload_kv: bool) -> bool:
-        """Release a retracted request's memory uncheckpointed; return whether it can resume."""
+        """释放被暂停请求的资源，返回能否恢复。TokenFlow 会先把已生成的 KV 交给前缀树。"""
         if req.kv.holds_kv and self.hisparse_coordinator is not None:
             self.hisparse_coordinator.release_request(req)
 
@@ -125,15 +125,15 @@ class RequestRetirer:
             )
         else:
             resumable = req.resumable_by_rebootstrap
-        # TODO (csy): for preempted requests, we may want to insert into the tree
         if req.kv.holds_kv or req.kv.holds_mamba:
+            # release_kv_cache 先把可复用前缀交给树，再归还请求的 KV 行。普通文本请求
+            # 保留输入和已生成的 token ID，之后还可以用它们重新匹配前缀、重算缺少的后缀。
             checkpoint = get_schedule().enable_tokenflow
             release_kv_cache(req, self.tree_cache, checkpoint=checkpoint)
             if checkpoint:
-                # Pending-copy tree locks protect the tail; completed backups can
-                # be reclaimed while unrelated loads/compute continue.
+                # flush 会尝试提交，写回预算为 0 时备份仍在队列里。此时树锁保护源页，
+                # 调度循环可继续工作，后续写回完成时再由缓存树处理确认并释放传输锁。
                 self.tree_cache.flush_pending_backups()
-                logger.info("TokenFlow checkpointed retraction: rid=%s", req.rid)
         return resumable
 
     def abort_retracted(self, req: Req, *, reason: FINISH_ABORT) -> None:

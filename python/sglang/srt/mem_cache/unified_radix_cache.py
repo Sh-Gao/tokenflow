@@ -1572,8 +1572,9 @@ class UnifiedRadixCache(BasePrefixCache):
         cc = self.cache_controller
         segment = getattr(cc, "tokenflow_segment", 0)
         if segment:
-            # Each checkpoint creates a native radix boundary with its own
-            # write ACK and path lock. A shared prefix keeps all other locks.
+            # cache_protected_len 是树已接管的前缀长度，up_to 是这次希望接管到的位置。
+            # 若两者为 256 和 896、段长 256，就依次插到 512、768、896。各段可以
+            # 分开确认写回。尾段在锁释放后可单独回收，共享前缀仍受其他持有者的锁保护。
             cc.tokenflow_owner = req.rid
             start = req.kv.cache_protected_len
             try:
@@ -1581,6 +1582,7 @@ class UnifiedRadixCache(BasePrefixCache):
                     self.checkpoint_into_tree(req, up_to=end, **kwargs)
                 self.checkpoint_into_tree(req, up_to=up_to, **kwargs)
             finally:
+                # 请求 ID 只属于本次插入，即使中途失败也要清掉，避免给后续入队项贴错标签。
                 cc.tokenflow_owner = None
             return
         self.checkpoint_into_tree(req, up_to=up_to, **kwargs)
@@ -4204,7 +4206,7 @@ class UnifiedRadixCache(BasePrefixCache):
             return
 
         if write_back:
-            # Blocking: submit what is still queued, then wait for every ack.
+            # 阻塞清理会等全部 ACK，先越过每片预算提交所有余块，保证每个等待都有对应的拷贝。
             cc.start_writing(force=True)
             while self.ongoing_write_through:
                 for ack in cc.ack_write_queue:
