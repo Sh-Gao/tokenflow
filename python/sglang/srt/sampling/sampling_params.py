@@ -264,6 +264,19 @@ class SamplingParams(msgspec.Struct, kw_only=True, array_like=True):
 
     def verify(self, vocab_size):
         validate_n(self.n)
+        # 分词管理器在把请求发给 Scheduler 前调用 verify。output_speed 随采样参数传递，
+        # 调度器用它把“未读 token 数”换算成秒。省略该字段时由 TokenFlow.speed 读取服务默认值。
+        # 作为除数必须是正的有限数字。JSON 的 true 在 Python 中也属于整数，这里按类型排除。
+        if self.custom_params and "output_speed" in self.custom_params:
+            speed = self.custom_params["output_speed"]
+            if (
+                type(speed) not in (int, float)
+                or not math.isfinite(speed)
+                or speed <= 0
+            ):
+                raise ValueError(
+                    "custom_params.output_speed must be a positive finite number."
+                )
         if self.beam_width is not None and self.beam_width < 1:
             raise ValueError(f"beam_width must be at least 1, got {self.beam_width}.")
         if not math.isfinite(self.temperature) or self.temperature < 0.0:

@@ -130,6 +130,8 @@ class CacheOperation:
         self.host_indices = host_indices
         self.device_indices = device_indices
         self.node_ids = [node_id]
+        # 记录发起这次备份的请求，等真正提交时再查它的缓冲余额。普通缓存操作没有请求标签。
+        self.tokenflow_owner = None
         self.data = None
         self.pool_transfers = pool_transfers
 
@@ -190,6 +192,19 @@ class CacheOperation:
 
     def __lt__(self, other: CacheOperation):
         return self.priority < other.priority
+
+    def take_prefix(self, count: int) -> CacheOperation:
+        """从整段 KV 写回中取出前 count 个 token 的拷贝，余下的索引留在原操作中。"""
+        assert not self.pool_transfers and 0 < count < len(self.device_indices)
+        prefix = CacheOperation(
+            self.host_indices[:count], self.device_indices[:count], -1, self.priority
+        )
+        # 比如节点有 64 个 token，现有预算 48。返回的片只搬前 48 个，尾部 16 个
+        # 留在原操作里并保留节点 ID。同一写回流按序执行，树看到最后一片的 ACK 才能解锁。
+        prefix.node_ids = []
+        self.host_indices = self.host_indices[count:]
+        self.device_indices = self.device_indices[count:]
+        return prefix
 
 
 class HiCacheAck(NamedTuple):
@@ -1076,13 +1091,44 @@ class HiCacheController:
         self.start_writing()
         return host_indices
 
-    def start_writing(self) -> None:
+    def start_writing(self, force: bool = False) -> None:
         if len(self.write_queue) == 0:
             return
 
-        op = CacheOperation.merge_ops(self.write_queue)
+        # TokenFlow 的预算以 KV token 数计。0 表示先排队，force 用于必须排空队列的清理。
+        budget = getattr(self, "tokenflow_write_budget", None)
+        if budget is not None and not force:
+            if budget <= 0:
+                return
+
+            def write_order(op):
+                owner = op.tokenflow_owner
+                state = self.tokenflow_states.get(owner)
+                # 先写缓冲多的流。同一撤下请求的尾段创建得晚，先写它可以先释放树的叶页。
+                return (
+                    -state.tokens if state else 0,
+                    -op.id if owner in self.tokenflow_retiring else op.id,
+                )
+
+            # 排序发生在提交前。排队期间虚拟缓冲还在变化，因此每个新窗口都重新读请求的余额。
+            self.write_queue.sort(key=write_order)
+            pieces = []
+            while self.write_queue and budget > 0:
+                # 一批可装多个整段。若最后一段超出预算，就只提交放得下的前缀。
+                first = self.write_queue[0]
+                count = min(budget, len(first.device_indices))
+                pieces.append(
+                    self.write_queue.pop(0)
+                    if count == len(first.device_indices)
+                    else first.take_prefix(count)
+                )
+                budget -= count
+            self.tokenflow_write_budget = budget
+        else:
+            # 未启用 TokenFlow，或清理时强制排空，就走原生的整队列合并写回。
+            pieces, self.write_queue = self.write_queue, []
+        op = CacheOperation.merge_ops(pieces)
         host_indices, device_indices, pool_transfers = self._move_write_operation(op)
-        self.write_queue.clear()
 
         if self.write_fence_stream is not None:
             # The copy may read KV a forward is still writing: under overlap
@@ -1241,6 +1287,19 @@ class HiCacheController:
         transfers = self._l2_load_transfers(
             host_indices, device_indices, pool_transfers
         )
+        # 上层前缀树决定本次要恢复哪段历史，这里按搬运预算拆分源和目标的索引。
+        # 例如 host_indices[i] 和 device_indices[i] 是同一个 token 的两个位置，
+        # 两侧切片边界必须相同。所有片仍经同一次原生提交，沿用逐层完成信号。
+        chunk = getattr(self, "tokenflow_load_chunk", 0)
+        if chunk:
+            transfers = [
+                transfer._replace(
+                    host_indices=transfer.host_indices[i : i + chunk],
+                    device_indices=transfer.device_indices[i : i + chunk],
+                )
+                for transfer in transfers
+                for i in range(0, len(transfer.device_indices), chunk)
+            ]
         completion = self.l2_transfer_engine.submit_host_to_device(
             transfers,
             start_event=producer_event.start_event,

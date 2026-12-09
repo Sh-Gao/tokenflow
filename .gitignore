@@ -188,6 +188,8 @@ work_dirs/
 
 !logo.png
 !docs/images/*.png
+!paper-data/qwen3-hicache-pairs.csv
+!paper-data/qwen3-stream-distributions.png
 !rust/sglang-processor/tests/fixtures/mm_parity/images/*.png
 
 # Prerequisites
