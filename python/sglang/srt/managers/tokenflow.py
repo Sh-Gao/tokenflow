@@ -9,7 +9,6 @@ KV 是注意力层为历史 token 保存的键和值，复用它可以省去重�
 from __future__ import annotations
 
 import math
-import statistics
 import time
 from collections import deque
 from dataclasses import dataclass
@@ -141,22 +140,32 @@ class TokenFlow:
         elif batch.forward_mode.is_extend() and self.forward_tokens:
             self.prefill_samples.append((self.forward_tokens, elapsed))
 
+    def _decode_linear_fit(self):
+        """纯浮点最小二乘拟合 (mean_x, mean_y, slope)，避免 statistics.mean 构造 Fraction。"""
+        samples = self.decode_samples
+        if not samples:
+            return 0.0, 0.02, 0.0  # 冷启动先按 20 毫秒一步，收到实测样本后替换。
+        k = len(samples)
+        sum_x = 0.0
+        sum_y = 0.0
+        for x, y in samples:
+            sum_x += x
+            sum_y += y
+        n = sum_x / k
+        mean = sum_y / k
+        variance = 0.0
+        cov = 0.0
+        for x, y in samples:
+            dx = x - n
+            variance += dx * dx
+            cov += dx * (y - mean)
+        # 所有样本批大小相同时直接用均值。限制斜率非负，避免把大批预测得更快。
+        slope = cov / variance if variance > 0.0 and cov > 0.0 else 0.0
+        return n, mean, slope
+
     def decode_seconds(self, size):
         """用近期批大小和步耗时拟合直线，估计 size 个请求合跑一步需要多少秒。"""
-        if not self.decode_samples:
-            return 0.02  # 冷启动先按 20 毫秒一步，收到实测样本后替换。
-        counts, seconds = zip(*self.decode_samples)
-        n, mean = statistics.mean(counts), statistics.mean(seconds)
-        variance = sum((x - n) ** 2 for x in counts)
-        # 所有样本批大小相同时直接用均值。限制斜率非负，避免把大批预测得更快。
-        slope = (
-            max(
-                0.0,
-                sum((x - n) * (y - mean) for x, y in self.decode_samples) / variance,
-            )
-            if variance
-            else 0.0
-        )
+        n, mean, slope = self._decode_linear_fit()
         return max(0.001, mean + slope * (size - n))
 
     def prefill_seconds(self, tokens):
@@ -324,6 +333,175 @@ class TokenFlow:
         # Python 按顺序比较元组。先尽量接回更多即将断流的请求，再比较总效用。
         return selected, (sum(r.rid in self.urgent for r in selected), total)
 
+    def _compile_plan_context(self, pinned, candidates, running_ids):
+        """预计算一次规划内的不变量与候选特征，消除局部搜索中的重复扫描和浮点回归。"""
+        n_mean, t_mean, slope = self._decode_linear_fit()
+        max_sel = min(self.maximum, len(pinned) + len(candidates))
+        rates = [0.0] + [
+            1.0 / max(0.001, t_mean + slope * (s - n_mean))
+            for s in range(1, max_sel + 1)
+        ]
+        inv_bw_write = 1.0 / self.bandwidth("write")
+        inv_bw_load = 1.0 / self.bandwidth("load")
+        cc = self.tree_cache.cache_controller
+        base_write_tokens = sum(len(op.device_indices) for op in cc.write_queue) + sum(
+            a.num_tokens for a in cc.ack_write_queue
+        )
+        base_load_sec = (
+            sum(len(op.device_indices) for op in cc.load_queue)
+            + sum(a.num_tokens for a in cc.ack_load_queue)
+        ) * inv_bw_load
+        prefill_per_tok = (
+            sum(t for _, t in self.prefill_samples)
+            / sum(n for n, _ in self.prefill_samples)
+            if self.prefill_samples
+            else 0.0002
+        )
+        total_tails = sum(self.running_tails.values())
+        interval = self.interval
+        exp = math.exp
+
+        def pack(req):
+            rid = req.rid
+            state = self.states[rid]
+            speed = self.speed(req)
+            out_len = len(req.output_ids)
+            max_new = req.sampling_params.max_new_tokens
+            remaining = max_new - out_len
+            if remaining < 0:
+                remaining = 0
+            missing = len(req.origin_input_ids) + out_len - req.prefix_len - 1
+            if missing < 0:
+                missing = 0
+            host = req.host_hit_length if req.host_hit_length < missing else missing
+            recompute_dur = missing * prefill_per_tok
+            load_dur = (
+                host * inv_bw_load + (missing - host) * prefill_per_tok
+                if host
+                else 0.0
+            )
+            tau = 0.1 * max_new
+            if tau < 1.0:
+                tau = 1.0
+            val = 2.0 - state.tokens / tau
+            if val > 1.0:
+                val = 1.0
+            elif val < 0.0:
+                val = 0.0
+            off_buf = state.tokens - speed * interval
+            if off_buf < 0.0:
+                off_buf = 0.0
+            exp_off = exp(-off_buf)
+            cover = state.tokens / speed
+            return (
+                req,
+                self.footprint(req),
+                host,
+                recompute_dur,
+                load_dur,
+                speed,
+                state.tokens,
+                state.produced,
+                remaining,
+                val,
+                exp_off,
+                cover,
+                self.running_tails.get(rid, 0),
+                rid in running_ids,
+                rid in self.urgent,
+            )
+
+        pinned_infos = [pack(r) for r in pinned]
+        cand_infos = [pack(r) for r in candidates]
+        pinned_used = sum(info[1] for info in pinned_infos)
+        return (
+            pinned_infos,
+            cand_infos,
+            pinned_used,
+            rates,
+            inv_bw_write,
+            base_write_tokens,
+            base_load_sec,
+            total_tails,
+        )
+
+    def _choose_fast(
+        self,
+        cand_infos,
+        pinned_infos,
+        pinned_used,
+        rates,
+        inv_bw_write,
+        base_write_tokens,
+        base_load_sec,
+        total_tails,
+    ):
+        """使用预计算特征完成单次选集与效用打分，数学上与 choose 完全等价。"""
+        mem_limit = self.memory_tokens
+        max_reqs = self.maximum
+        interval = self.interval
+        gamma = self.gamma
+        exp = math.exp
+
+        selected = list(pinned_infos)
+        used = pinned_used
+        n_sel = len(selected)
+        sel_flags = [False] * len(cand_infos)
+        kept_tails = 0
+        for info in pinned_infos:
+            kept_tails += info[12]
+        for idx, info in enumerate(cand_infos):
+            cost = info[1]
+            if used + cost <= mem_limit and n_sel < max_reqs:
+                selected.append(info)
+                sel_flags[idx] = True
+                used += cost
+                n_sel += 1
+                kept_tails += info[12]
+
+        victim_write = total_tails - kept_tails
+        io_ready = (base_write_tokens + victim_write) * inv_bw_write + base_load_sec
+        rate = rates[n_sel] if n_sel else 0.0
+        delay = 0.0
+        total = 0.0
+        urgent_count = 0
+        for info in selected:
+            if not info[13]:
+                rec = delay + info[3]
+                if info[2]:
+                    start_io = delay if delay > io_ready else io_ready
+                    ld = start_io + info[4]
+                    delay = rec if rec < ld else ld
+                else:
+                    delay = rec
+            if info[14]:
+                urgent_count += 1
+            speed = info[5]
+            tokens = info[6]
+            duration = interval - delay
+            if duration < 0.0:
+                duration = 0.0
+            gen = rate * duration
+            rem = info[8]
+            if gen > rem:
+                gen = rem
+            d_min = delay if delay < interval else interval
+            before_fwd = tokens - speed * d_min
+            if before_fwd < 0.0:
+                before_fwd = 0.0
+            on_buf = before_fwd + gen - speed * duration
+            if on_buf < 0.0:
+                on_buf = 0.0
+            score = info[9] * gen + gamma * (info[10] - exp(-on_buf))
+            if info[7]:
+                saved = delay + interval - info[11]
+                if saved > 0.0:
+                    if saved > interval:
+                        saved = interval
+                    score += gamma * speed * saved
+            total += score
+        return selected, sel_flags, (urgent_count, total)
+
     def slice_limits(self, selected):
         """把单片新增量换成累计输出上限。原生准入器会减去请求已经生成的数量。"""
         return {
@@ -404,8 +582,8 @@ class TokenFlow:
             req.init_next_round_input(self.tree_cache)
         running_ids = {r.rid for r in running}
         self.members.update(running_ids)
-        mean_tokens = statistics.mean(
-            len(r.origin_input_ids) + len(r.output_ids) for r in live
+        mean_tokens = (
+            sum(len(r.origin_input_ids) + len(r.output_ids) for r in live) / len(live)
         )
         static, limit = working_set_size(
             self.memory_tokens, mean_tokens, len(running), self.relaxation, self.maximum
@@ -503,20 +681,63 @@ class TokenFlow:
         if fallback and not selected and candidates:
             # 完整输出预算可能比整个 KV 池都大，先把最早请求交给原生分块准入尝试推进。
             selected = candidates[:1]
-        if not fallback:
-            # 贪心顺序可能因请求大小或恢复排队而吃亏。最多做五轮相邻交换，只接受更优方案。
+        if not fallback and len(candidates) > 1:
+            # 预计算本次规划的公共不变量，用零拷贝原地交换 + 无效交换剪枝加速局部搜索。
+            (
+                pinned_infos,
+                cand_infos,
+                pinned_used,
+                rates,
+                inv_bw_write,
+                base_write_tokens,
+                base_load_sec,
+                total_tails,
+            ) = self._compile_plan_context(pinned, candidates, running_ids)
+            sel_infos, sel_flags, objective = self._choose_fast(
+                cand_infos,
+                pinned_infos,
+                pinned_used,
+                rates,
+                inv_bw_write,
+                base_write_tokens,
+                base_load_sec,
+                total_tails,
+            )
+            n_cand = len(cand_infos)
             for _ in range(5):
                 improved = False
-                for i in range(len(candidates) - 1):
-                    trial = list(candidates)
-                    trial[i], trial[i + 1] = trial[i + 1], trial[i]
-                    trial_set, value = self.choose(trial, pinned, running_ids)
+                for i in range(n_cand - 1):
+                    # 剪枝 1：相邻两项都未入选，交换后贪心装入结果必完全相同。
+                    # 剪枝 2：相邻两项都已入选且均在运行（零恢复延迟），交换不影响延迟与总效用。
+                    sel_i = sel_flags[i]
+                    sel_j = sel_flags[i + 1]
+                    if not sel_i and not sel_j:
+                        continue
+                    if sel_i and sel_j and cand_infos[i][13] and cand_infos[i + 1][13]:
+                        continue
+                    cand_infos[i], cand_infos[i + 1] = cand_infos[i + 1], cand_infos[i]
+                    trial_infos, trial_flags, value = self._choose_fast(
+                        cand_infos,
+                        pinned_infos,
+                        pinned_used,
+                        rates,
+                        inv_bw_write,
+                        base_write_tokens,
+                        base_load_sec,
+                        total_tails,
+                    )
                     if value > objective:
-                        candidates, selected, objective = trial, trial_set, value
+                        sel_infos, sel_flags, objective = (
+                            trial_infos,
+                            trial_flags,
+                            value,
+                        )
                         improved = True
                         break
+                    cand_infos[i], cand_infos[i + 1] = cand_infos[i + 1], cand_infos[i]
                 if not improved:
                     break
+            selected = [info[0] for info in sel_infos]
         self.allowed = {r.rid for r in selected}
         self.output_limits = None if fallback else self.slice_limits(selected)
         # 用原生优先级传递选定的次序，交给 Scheduler 真正撤下落选请求并释放其槽位。
@@ -555,9 +776,8 @@ class TokenFlow:
             seconds = units * sum(t for _, t in samples) / sum(n for n, _ in samples)
         else:
             nearest = min(abs(n - units) for n, _ in samples)
-            seconds = statistics.mean(
-                t for n, t in samples if abs(n - units) == nearest
-            )
+            matched = [t for n, t in samples if abs(n - units) == nearest]
+            seconds = sum(matched) / len(matched)
         # 之前已提交、仍在拷贝的 token 会占用这个窗口。若总预算为 80、在途为 32，
         # 此次最多新发 48 个。若在途量已用完预算，start_writing 会让队列留待下一批。
         budget = self.transfer_budget("write", seconds)
