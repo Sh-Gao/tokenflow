@@ -467,5 +467,87 @@ class TestTokenFlow(unittest.TestCase):
         self.assertAlmostEqual(p.utility(r, 0, 1), 12)
 
 
+    def test_stall_seconds_tracks_continuous_dry_buffer_and_resets_on_progress(self):
+        # 余额读空后继续无产出时累计连续停顿时长，恢复产出并重新攒出余额后清零。
+        s = BufferState(tokens=10, produced=10)
+        s.update(10, 20, 1.0)
+        self.assertEqual(s.tokens, 0)
+        self.assertAlmostEqual(s.stall_seconds, 0.5)
+        s.update(10, 20, 2.0)
+        self.assertAlmostEqual(s.stall_seconds, 2.5)
+        s.update(15, 20, 0.1)
+        self.assertGreater(s.tokens, 0)
+        self.assertEqual(s.stall_seconds, 0.0)
+
+    def test_active_working_set_mean_prevents_over_admission_from_short_waiting_prompts(self):
+        # 活跃请求已增长到长上下文，大量未开始的短提示词不应拉低均值导致工作集过度扩张。
+        p = policy(memory=2048, tokenflow_working_set_lambda=0)
+        active = request("active", prompt=512, output=512)
+        p.states[active.rid] = BufferState(tokens=200, produced=512)
+        p.members = {active.rid}
+        waiting = [request(f"w{i}", prompt=128, output=0) for i in range(20)]
+        p.update([active], waiting, now=p.last_update)
+        # 活跃均值 1024 -> 2048 // 1024 = 2，最多只多接 1 条，不会被 20 条 128 长度请求稀释到 10+。
+        self.assertLessEqual(len(p.members), 2)
+
+    def test_starving_orphan_swaps_with_ample_buffer_member(self):
+        # 工作集满额（limit=1）时，此前被移出且已开始断流的请求应能置换工作集内缓冲充裕的可暂停成员。
+        p = policy(memory=768, tokenflow_working_set_lambda=0)
+        p.decode_samples.append((2, 0.01))
+        donor = request("donor", prompt=256, output=256)
+        orphan = request("orphan", prompt=256, output=256)
+        p.states = {
+            "donor": BufferState(tokens=200, produced=256, arrival=0),
+            "orphan": BufferState(tokens=0, produced=256, arrival=1, stall_seconds=3.0),
+        }
+        p.members = {"donor"}
+        p.update([donor], [orphan], now=p.last_update)
+        self.assertIn("orphan", p.members)
+        self.assertNotIn("donor", p.members)
+        self.assertIn("orphan", p.allowed)
+
+    def test_long_stalled_urgent_stream_beats_fresh_urgent_streams(self):
+        # 已经连续断流多秒的较长紧急流，其防饥饿权重应超过两条尚未断流的短紧急流。
+        p = policy(memory=512, tokenflow_working_set_lambda=0)
+        p.decode_samples.append((2, 0.01))
+        stalled = request("stalled", prompt=256, output=64)
+        fresh1 = request("fresh1", prompt=64, output=32)
+        fresh2 = request("fresh2", prompt=64, output=32)
+        for r in (stalled, fresh1, fresh2):
+            r.prefix_len = len(r.origin_input_ids) + len(r.output_ids) - 1
+        p.states = {
+            "stalled": BufferState(tokens=0, produced=64, arrival=0, stall_seconds=6.0),
+            "fresh1": BufferState(tokens=10, produced=32, arrival=1, stall_seconds=0.0),
+            "fresh2": BufferState(tokens=10, produced=32, arrival=2, stall_seconds=0.0),
+        }
+        p.members = {"stalled", "fresh1", "fresh2"}
+        p.update([], [stalled, fresh1, fresh2], now=p.last_update)
+        self.assertIn("stalled", p.allowed)
+
+    def test_fast_choose_matches_reference_choose(self):
+        # 验证快速编译路径 _choose_fast 与参考实现 choose 给出完全一致的选集与目标值。
+        p = policy(memory=1536, tokenflow_working_set_lambda=0)
+        p.decode_samples.extend([(1, 0.017), (4, 0.021), (8, 0.025)])
+        reqs = [request(f"r{i}", prompt=128 + (i % 3) * 64, output=64 + i * 16) for i in range(6)]
+        for i, r in enumerate(reqs):
+            r.host_hit_length = 64 if i >= 2 else 0
+            p.states[r.rid] = BufferState(
+                tokens=0 if i == 3 else 40 + i * 20,
+                produced=len(r.output_ids),
+                arrival=i,
+                stall_seconds=2.5 if i == 3 else 0.0,
+            )
+        pinned = [reqs[0]]
+        cands = reqs[1:]
+        running_ids = {reqs[0].rid, reqs[1].rid}
+        p.running_tails = {reqs[0].rid: 16, reqs[1].rid: 32}
+        p.urgent = {reqs[3].rid, reqs[4].rid}
+        ref_sel, ref_obj = p.choose(cands, pinned, running_ids)
+        ctx = p._compile_plan_context(pinned, cands, running_ids)
+        fast_sel, _, fast_obj = p._choose_fast(ctx[1], ctx[0], *ctx[2:])
+        self.assertEqual([r.rid for r in ref_sel], [info[0].rid for info in fast_sel])
+        self.assertAlmostEqual(ref_obj[0], fast_obj[0], places=10)
+        self.assertAlmostEqual(ref_obj[1], fast_obj[1], places=10)
+
 if __name__ == "__main__":
     unittest.main()

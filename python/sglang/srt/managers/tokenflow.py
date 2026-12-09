@@ -21,15 +21,24 @@ class BufferState:
     tokens: float = 0.0
     produced: int = 0
     arrival: int = 0  # 首次见到请求的序号，用于按到达顺序打破平局。
+    stall_seconds: float = 0.0  # 当前连续断流（余额耗尽且无新产出）的累计秒数。
 
     def update(self, produced: int, speed: float, elapsed: float):
         # 首 token 到达后，按真实经过的秒数扣除消费量，暂停生成的请求也照常扣。
         # 例如原有 10 个，按 20 个/秒读了 0.25 秒，又新生成 2 个，余额就是 7。
+        delta = produced - self.produced
         if self.produced:
-            self.tokens = max(self.tokens - elapsed * speed, 0.0)
+            drain = elapsed * speed
+            if delta == 0 and elapsed > 0 and self.tokens < drain:
+                dry = elapsed - (self.tokens / speed if self.tokens > 0 else 0.0)
+                if dry > 0.0:
+                    self.stall_seconds += dry
+            self.tokens = max(self.tokens - drain, 0.0)
         # produced 取自 len(req.output_ids)，即使暂停后恢复也只加两次读取之间的新增量。
         # 假如上次为 100、本次为 101，只给余额加 1。已经读空的那段时间不会形成欠账。
-        self.tokens += produced - self.produced
+        self.tokens += delta
+        if delta > 0 and self.tokens > 0:
+            self.stall_seconds = 0.0
         self.produced = produced
 
 
@@ -306,6 +315,9 @@ class TokenFlow:
             # 已经开始的流如果再等一片，用户可能读完全部缓冲。把现在恢复预计省下的等待也计入得分。
             saved_stall = min(self.interval, max(0.0, delay + self.interval - cover))
             score += self.gamma * speed * saved_stall
+            # 已经断流的请求按连续停顿时长叠加防饥饿老化加权，避免长上下文流被反复跳过。
+            if state.stall_seconds > 0.0:
+                score += self.gamma * speed * min(state.stall_seconds, 10.0)
         return score
 
     def choose(self, order, pinned, running_ids):
@@ -330,8 +342,16 @@ class TokenFlow:
             if req.rid not in running_ids:
                 _, delay = self.resume_cost(req, delay, io_ready)
             total += self.utility(req, delay, len(selected))
-        # Python 按顺序比较元组。先尽量接回更多即将断流的请求，再比较总效用。
-        return selected, (sum(r.rid in self.urgent for r in selected), total)
+        # Python 按顺序比较元组。先尽量接回紧急且断流更久的请求，再比较总效用。
+        urgent_score = 0.0
+        half_window = 2.0 * self.interval
+        for r in selected:
+            if r.rid in self.urgent:
+                stall = self.states[r.rid].stall_seconds
+                urgent_score += 1.0 + (
+                    min(stall, 20.0) / half_window if stall > 0.0 else 0.0
+                )
+        return selected, (urgent_score, total)
 
     def _compile_plan_context(self, pinned, candidates, running_ids):
         """预计算一次规划内的不变量与候选特征，消除局部搜索中的重复扫描和浮点回归。"""
@@ -393,6 +413,17 @@ class TokenFlow:
                 off_buf = 0.0
             exp_off = exp(-off_buf)
             cover = state.tokens / speed
+            stall = state.stall_seconds
+            stall_bonus = (
+                self.gamma * speed * (10.0 if stall > 10.0 else stall)
+                if state.produced and stall > 0.0
+                else 0.0
+            )
+            urgent_weight = (
+                1.0 + ((20.0 if stall > 20.0 else stall) / (2.0 * interval) if stall > 0.0 else 0.0)
+                if rid in self.urgent
+                else 0.0
+            )
             return (
                 req,
                 self.footprint(req),
@@ -408,7 +439,8 @@ class TokenFlow:
                 cover,
                 self.running_tails.get(rid, 0),
                 rid in running_ids,
-                rid in self.urgent,
+                urgent_weight,
+                stall_bonus,
             )
 
         pinned_infos = [pack(r) for r in pinned]
@@ -464,7 +496,7 @@ class TokenFlow:
         rate = rates[n_sel] if n_sel else 0.0
         delay = 0.0
         total = 0.0
-        urgent_count = 0
+        urgent_score = 0.0
         for info in selected:
             if not info[13]:
                 rec = delay + info[3]
@@ -474,8 +506,7 @@ class TokenFlow:
                     delay = rec if rec < ld else ld
                 else:
                     delay = rec
-            if info[14]:
-                urgent_count += 1
+            urgent_score += info[14]
             speed = info[5]
             tokens = info[6]
             duration = interval - delay
@@ -499,8 +530,9 @@ class TokenFlow:
                     if saved > interval:
                         saved = interval
                     score += gamma * speed * saved
+                score += info[15]
             total += score
-        return selected, sel_flags, (urgent_count, total)
+        return selected, sel_flags, (urgent_score, total)
 
     def slice_limits(self, selected):
         """把单片新增量换成累计输出上限。原生准入器会减去请求已经生成的数量。"""
@@ -582,9 +614,19 @@ class TokenFlow:
             req.init_next_round_input(self.tree_cache)
         running_ids = {r.rid for r in running}
         self.members.update(running_ids)
-        mean_tokens = (
+        # 避免大量尚未开始的短输入请求拉低上下文均值，导致工作集过度扩张并在后续收缩时饿死已开始流。
+        mean_live = (
             sum(len(r.origin_input_ids) + len(r.output_ids) for r in live) / len(live)
         )
+        active = [r for r in live if r.rid in self.members or r.output_ids]
+        if active:
+            mean_active = (
+                sum(len(r.origin_input_ids) + len(r.output_ids) for r in active)
+                / len(active)
+            )
+            mean_tokens = mean_active if mean_active > mean_live else mean_live
+        else:
+            mean_tokens = mean_live
         static, limit = working_set_size(
             self.memory_tokens, mean_tokens, len(running), self.relaxation, self.maximum
         )
@@ -613,9 +655,15 @@ class TokenFlow:
         demand = sum(self.speed(r) for r in live if r.rid in self.members)
         fallback = demand > capacity
         safe = all(self.safe_to_pause(r) for r in running)
-        # 扩张时优先续上已开始的流，再按到达顺序接新人。消费速度之和不能超过供给。
+        # 扩张时优先续上已开始且断流更久/余额更低的流，再按到达顺序接新人。消费速度之和不能超过供给。
         for req in sorted(
-            waiting, key=lambda r: (not bool(r.output_ids), self.states[r.rid].arrival)
+            waiting,
+            key=lambda r: (
+                not bool(r.output_ids),
+                -self.states[r.rid].stall_seconds if r.output_ids else 0.0,
+                self.states[r.rid].tokens / self.speed(r) if r.output_ids else 0.0,
+                self.states[r.rid].arrival,
+            ),
         ):
             if req.rid in self.members:
                 continue
@@ -633,6 +681,71 @@ class TokenFlow:
             demand += self.speed(req)
             if fallback:
                 break
+        # 防长尾饿死：工作集收缩后被移出的已开始流，一旦余额告急或开始断流，允许与工作集内
+        # 尚未开始或缓冲充裕且可安全暂停的成员置换，保持工作集规模与供给约束不变。
+        if not fallback:
+            starving_orphans = [
+                r
+                for r in waiting
+                if r.output_ids
+                and r.rid not in self.members
+                and (
+                    self.states[r.rid].stall_seconds > 0.0
+                    or self.states[r.rid].tokens / self.speed(r)
+                    <= self.interval + self.resume_cost(r)[1]
+                )
+            ]
+            if starving_orphans:
+                starving_orphans.sort(
+                    key=lambda r: (
+                        -self.states[r.rid].stall_seconds,
+                        self.states[r.rid].tokens / self.speed(r),
+                        self.states[r.rid].arrival,
+                    )
+                )
+                min_donor_cover = self.conservativeness * self.interval * 1.5
+                live_by_rid = {r.rid: r for r in live}
+                for orphan in starving_orphans:
+                    orphan_speed = self.speed(orphan)
+                    orphan_cover = self.states[orphan.rid].tokens / orphan_speed
+                    best_donor = None
+                    best_key = None
+                    for mid in self.members:
+                        donor = live_by_rid.get(mid)
+                        if donor is None:
+                            continue
+                        donor_speed = self.speed(donor)
+                        if demand - donor_speed + orphan_speed > capacity:
+                            continue
+                        if not donor.output_ids and mid not in running_ids:
+                            # 未开始的等待成员可无痛让位给已开始且即将断流的孤儿请求。
+                            key = (0, -self.states[mid].arrival)
+                        else:
+                            if not donor.output_ids:
+                                continue
+                            if mid in running_ids and not self.safe_to_pause(donor):
+                                continue
+                            if self.states[mid].stall_seconds > 0.0:
+                                continue
+                            donor_cover = self.states[mid].tokens / donor_speed
+                            donor_need = self.interval + (
+                                0.0 if mid in running_ids else self.resume_cost(donor)[1]
+                            )
+                            if (
+                                donor_cover <= donor_need
+                                or donor_cover < min_donor_cover
+                                or donor_cover <= orphan_cover + self.interval
+                            ):
+                                continue
+                            key = (1, -donor_cover)
+                        if best_key is None or key < best_key:
+                            best_key = key
+                            best_donor = donor
+                    if best_donor is None:
+                        break
+                    self.members.remove(best_donor.rid)
+                    self.members.add(orphan.rid)
+                    demand += orphan_speed - self.speed(best_donor)
         self.fcfs = fallback
         # 第二阶段从工作集选本片 GPU 批。常规模式固定无法安全暂停的流，
         # 过载时固定还没给首 token 的运行请求，其余候选按到达顺序尽力服务。
@@ -665,10 +778,11 @@ class TokenFlow:
         if fallback:
             candidates.sort(key=lambda r: self.states[r.rid].arrival)
         else:
-            # 优先接回即将断流者，同组按效用从高到低排列，分数相同则先到先得。
+            # 优先接回即将断流且已停顿更久者，同组按效用从高到低排列，分数相同则先到先得。
             candidates.sort(
                 key=lambda r: (
                     r.rid not in self.urgent,
+                    -self.states[r.rid].stall_seconds if r.rid in self.urgent else 0.0,
                     -self.utility(
                         r,
                         0 if r.rid in running_ids else self.resume_cost(r)[1],
