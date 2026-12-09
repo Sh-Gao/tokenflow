@@ -597,5 +597,46 @@ class TestTokenFlow(unittest.TestCase):
         self.assertEqual(p.decode_samples[0][0], 4)
         self.assertEqual(len(p.pending_forwards), 0)
 
+    def test_streaming_sla_blocks_new_admission_when_started_stream_is_stalling(self):
+        # 当已有已开始流处于断流状态时，禁止放行全新未开始请求。
+        p = policy(memory=4096, tokenflow_working_set_lambda=0)
+        p.decode_samples.append((4, 0.01))
+        running = request("run", prompt=256, output=200)
+        stalled = request("stalled", prompt=256, output=200)
+        new_req = request("new", prompt=256, output=0)
+        p.states = {
+            "run": BufferState(tokens=200, produced=200, arrival=0),
+            "stalled": BufferState(tokens=0, produced=200, arrival=1, stall_seconds=1.5),
+        }
+        p.members = {"run", "stalled"}
+        p.update([running], [stalled, new_req], now=p.last_update)
+        self.assertNotIn("new", p.members)
+
+    def test_streaming_sla_cold_start_lifecycle_kv_cap_prevents_overadmission(self):
+        # 16K KV 冷启动面对 30 条短提示长输出请求，应按生命周期 KV 限制总并发在稳态附近（<=13），避免冲到 20+。
+        p = policy(memory=16384, tokenflow_working_set_lambda=0.5)
+        waiting = []
+        for i in range(30):
+            r = request(f"w{i}", prompt=500, output=0)
+            r.sampling_params.max_new_tokens = 2048
+            waiting.append(r)
+        p.update([], waiting, now=p.last_update)
+        self.assertLessEqual(len(p.members), 13)
+        self.assertGreaterEqual(len(p.members), 10)
+
+    def test_streaming_sla_adapts_expected_kv_to_completed_short_outputs(self):
+        # 已完成样本显示真实输出较短（200 token）时，即使 max_new_tokens=4096 也能自动放宽并发。
+        p = policy(memory=16384, tokenflow_working_set_lambda=0)
+        p.completed_outputs.extend([200] * 8)
+        p.completed_lengths.extend([700] * 8)
+        waiting = []
+        for i in range(30):
+            r = request(f"s{i}", prompt=500, output=0)
+            r.sampling_params.max_new_tokens = 4096
+            waiting.append(r)
+        p.update([], waiting, now=p.last_update)
+        # 预期稳态 KV = 500 + 100 = 600 -> 1.15*16384/600 > 20，应明显高于长输出上限 12。
+        self.assertGreaterEqual(len(p.members), 20)
+
 if __name__ == "__main__":
     unittest.main()

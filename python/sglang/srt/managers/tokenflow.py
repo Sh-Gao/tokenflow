@@ -93,8 +93,9 @@ class TokenFlow:
         self.arrivals = 0
         # 短滑窗里每条样本是「处理量、秒数」。模型速度和双向搬运速度分别估算。
         self.decode_samples = deque(maxlen=32)
-        # 记录已完成请求的最终上下文总长度，用于稳态工作集均值估计，防止冷启动短提示过度准入。
+        # 记录已完成请求的最终上下文长度与输出长度，用于稳态工作集与生命周期 KV 准入估计。
         self.completed_lengths = deque(maxlen=32)
+        self.completed_outputs = deque(maxlen=32)
         self.prefill_samples = deque(maxlen=32)
         self.transfer_samples = {k: deque(maxlen=32) for k in ("load", "write")}
         self.seen_acks = {"write": {}, "load": {}}
@@ -302,6 +303,18 @@ class TokenFlow:
         tokens = len(req.origin_input_ids) + len(req.output_ids) + growth
         # token 数向上取整页，另留一页，与原生 PrefillAdder 的对齐开销一致。
         return math.ceil(tokens / self.page_size) * self.page_size + self.page_size
+
+    def _expected_kv(self, req):
+        """估计请求在稳态生命周期内的平均 KV 占用，防止冷启动短提示过度准入。"""
+        prompt = len(req.origin_input_ids)
+        out = len(req.output_ids)
+        cur = prompt + out
+        if self.completed_outputs:
+            est_out = 0.5 * (sum(self.completed_outputs) / len(self.completed_outputs))
+        else:
+            est_out = 0.5 * min(req.sampling_params.max_new_tokens, 2048)
+        est = prompt + est_out
+        return cur if cur > est else est
 
     def utility(self, req, delay, size):
         """给本片执行这个请求打分。先扣恢复延迟，再估计能生成多少、能少等多久。"""
@@ -591,9 +604,9 @@ class TokenFlow:
         for r in all_reqs:
             if r.finished():
                 if r.rid in self.states and r.output_ids:
-                    self.completed_lengths.append(
-                        len(r.origin_input_ids) + len(r.output_ids)
-                    )
+                    out_len = len(r.output_ids)
+                    self.completed_lengths.append(len(r.origin_input_ids) + out_len)
+                    self.completed_outputs.append(out_len)
             else:
                 live.append(r)
         # 恢复旧请求的余额，只给首次见到的请求发到达序号。构造新表时自然移除已完成请求。
@@ -707,15 +720,23 @@ class TokenFlow:
         demand = sum(self.speed(r) for r in live if r.rid in self.members)
         fallback = demand > capacity
         safe = all(self.safe_to_pause(r) for r in running)
-        # 统计当前工作集已占用的显存，防止在 KV 已经高水位时继续盲目准入全新请求引发后续抢占风暴。
+        # 流式 SLA 准入控制：统计全量已开始且未结束的流（含工作集外暂停流），堵死“准入泄漏”与冷启动过载。
         live_by_rid = {r.rid: r for r in live}
-        member_kv = sum(
-            len(live_by_rid[mid].origin_input_ids) + len(live_by_rid[mid].output_ids)
-            for mid in self.members
-            if mid in live_by_rid
+        started_outside = {
+            r.rid for r in waiting if r.output_ids and r.rid not in self.members
+        }
+        all_started = [
+            r for r in live if r.rid in self.members or r.output_ids
+        ]
+        started_demand = sum(self.speed(r) for r in all_started)
+        started_expected_kv = sum(self._expected_kv(r) for r in all_started)
+        any_stalling = any(
+            self.states[r.rid].stall_seconds > 0.0
+            for r in all_started
+            if r.output_ids
         )
-        new_admit_kv_cap = int(0.75 * self.memory_tokens)
-        # 扩张时优先续上已开始且断流更久/余额更低的流，再按到达顺序接新人。消费速度之和不能超过供给。
+        new_admit_expected_kv_cap = 1.15 * self.memory_tokens
+        # 扩张时优先续上已开始且断流更久/余额更低的流，再按到达顺序接新人。
         for req in sorted(
             waiting,
             key=lambda r: (
@@ -729,11 +750,23 @@ class TokenFlow:
                 continue
             if fallback or len(self.members) >= limit:
                 break
-            req_kv = len(req.origin_input_ids) + len(req.output_ids)
-            if not req.output_ids and running and member_kv + req_kv > new_admit_kv_cap:
-                # 已有活跃成员占用超过 75% KV 空间时，为正在生成的流留出增长余量，暂缓接纳新流。
-                break
-            if demand + self.speed(req) > capacity:
+            is_new = not req.output_ids
+            req_speed = self.speed(req)
+            if is_new:
+                # 若仍有已开始流滞留在工作集外，或已有流正在卡顿，禁止放行全新未开始流。
+                if started_outside or any_stalling:
+                    break
+                req_expected_kv = self._expected_kv(req)
+                if (
+                    (running or len(self.members) >= 3)
+                    and started_expected_kv + req_expected_kv > new_admit_expected_kv_cap
+                ):
+                    # 按稳态生命周期 KV 估算限制总在途流数，避免冷启动短提示瞬间过载。
+                    break
+                # 接纳全新流时基于全量已开始需求并预留 10% 供给余量给 prefill/换入开销。
+                if self.members and started_demand + req_speed > 0.90 * capacity:
+                    break
+            if demand + req_speed > capacity:
                 # 已有成员时只停止扩张。若成员自己的总需求已超供给，上面的 fallback 已置位。
                 if self.members:
                     break
@@ -742,8 +775,12 @@ class TokenFlow:
             if not safe:
                 break
             self.members.add(req.rid)
-            member_kv += req_kv
-            demand += self.speed(req)
+            demand += req_speed
+            if is_new:
+                started_demand += req_speed
+                started_expected_kv += req_expected_kv
+            else:
+                started_outside.discard(req.rid)
             if fallback:
                 break
         # 滞回防饥饿置换：仅当被移出工作集的已开始流真实断流超过 2 个时间片时，每片至多置换 1 条，
