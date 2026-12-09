@@ -93,6 +93,8 @@ class TokenFlow:
         self.arrivals = 0
         # 短滑窗里每条样本是「处理量、秒数」。模型速度和双向搬运速度分别估算。
         self.decode_samples = deque(maxlen=32)
+        # 记录已完成请求的最终上下文总长度，用于稳态工作集均值估计，防止冷启动短提示过度准入。
+        self.completed_lengths = deque(maxlen=32)
         self.prefill_samples = deque(maxlen=32)
         self.transfer_samples = {k: deque(maxlen=32) for k in ("load", "write")}
         self.seen_acks = {"write": {}, "load": {}}
@@ -344,12 +346,12 @@ class TokenFlow:
             total += self.utility(req, delay, len(selected))
         # Python 按顺序比较元组。先尽量接回紧急且断流更久的请求，再比较总效用。
         urgent_score = 0.0
-        half_window = 2.0 * self.interval
+        age_scale = 5.0 * self.interval
         for r in selected:
             if r.rid in self.urgent:
                 stall = self.states[r.rid].stall_seconds
                 urgent_score += 1.0 + (
-                    min(stall, 20.0) / half_window if stall > 0.0 else 0.0
+                    min(stall, 15.0) / age_scale if stall > 0.0 else 0.0
                 )
         return selected, (urgent_score, total)
 
@@ -420,7 +422,7 @@ class TokenFlow:
                 else 0.0
             )
             urgent_weight = (
-                1.0 + ((20.0 if stall > 20.0 else stall) / (2.0 * interval) if stall > 0.0 else 0.0)
+                1.0 + ((15.0 if stall > 15.0 else stall) / (5.0 * interval) if stall > 0.0 else 0.0)
                 if rid in self.urgent
                 else 0.0
             )
@@ -549,8 +551,16 @@ class TokenFlow:
         now = time.monotonic() if now is None else now
         elapsed = now - self.last_update
         self.last_update = now
-        live = list(running) + list(waiting) + ([chunked_req] if chunked_req else [])
-        live = [r for r in live if not r.finished()]
+        all_reqs = list(running) + list(waiting) + ([chunked_req] if chunked_req else [])
+        live = []
+        for r in all_reqs:
+            if r.finished():
+                if r.rid in self.states and r.output_ids:
+                    self.completed_lengths.append(
+                        len(r.origin_input_ids) + len(r.output_ids)
+                    )
+            else:
+                live.append(r)
         # 恢复旧请求的余额，只给首次见到的请求发到达序号。构造新表时自然移除已完成请求。
         previous = self.states
         self.states = {}
@@ -614,19 +624,25 @@ class TokenFlow:
             req.init_next_round_input(self.tree_cache)
         running_ids = {r.rid for r in running}
         self.members.update(running_ids)
-        # 避免大量尚未开始的短输入请求拉低上下文均值，导致工作集过度扩张并在后续收缩时饿死已开始流。
+        # 避免大量尚未开始的短输入请求拉低上下文均值，并结合已完成请求长度的稳态均值（0.5×最终长度）防止过度准入。
         mean_live = (
             sum(len(r.origin_input_ids) + len(r.output_ids) for r in live) / len(live)
         )
+        mean_tokens = mean_live
         active = [r for r in live if r.rid in self.members or r.output_ids]
         if active:
             mean_active = (
                 sum(len(r.origin_input_ids) + len(r.output_ids) for r in active)
                 / len(active)
             )
-            mean_tokens = mean_active if mean_active > mean_live else mean_live
-        else:
-            mean_tokens = mean_live
+            if mean_active > mean_tokens:
+                mean_tokens = mean_active
+        if self.completed_lengths:
+            steady_mean = (
+                0.5 * sum(self.completed_lengths) / len(self.completed_lengths)
+            )
+            if steady_mean > mean_tokens:
+                mean_tokens = steady_mean
         static, limit = working_set_size(
             self.memory_tokens, mean_tokens, len(running), self.relaxation, self.maximum
         )
@@ -655,6 +671,14 @@ class TokenFlow:
         demand = sum(self.speed(r) for r in live if r.rid in self.members)
         fallback = demand > capacity
         safe = all(self.safe_to_pause(r) for r in running)
+        # 统计当前工作集已占用的显存，防止在 KV 已经高水位时继续盲目准入全新请求引发后续抢占风暴。
+        live_by_rid = {r.rid: r for r in live}
+        member_kv = sum(
+            len(live_by_rid[mid].origin_input_ids) + len(live_by_rid[mid].output_ids)
+            for mid in self.members
+            if mid in live_by_rid
+        )
+        new_admit_kv_cap = int(0.75 * self.memory_tokens)
         # 扩张时优先续上已开始且断流更久/余额更低的流，再按到达顺序接新人。消费速度之和不能超过供给。
         for req in sorted(
             waiting,
@@ -669,6 +693,10 @@ class TokenFlow:
                 continue
             if fallback or len(self.members) >= limit:
                 break
+            req_kv = len(req.origin_input_ids) + len(req.output_ids)
+            if not req.output_ids and running and member_kv + req_kv > new_admit_kv_cap:
+                # 已有活跃成员占用超过 75% KV 空间时，为正在生成的流留出增长余量，暂缓接纳新流。
+                break
             if demand + self.speed(req) > capacity:
                 # 已有成员时只停止扩张。若成员自己的总需求已超供给，上面的 fallback 已置位。
                 if self.members:
@@ -678,71 +706,60 @@ class TokenFlow:
             if not safe:
                 break
             self.members.add(req.rid)
+            member_kv += req_kv
             demand += self.speed(req)
             if fallback:
                 break
-        # 防长尾饿死：工作集收缩后被移出的已开始流，一旦余额告急或开始断流，允许与工作集内
-        # 尚未开始或缓冲充裕且可安全暂停的成员置换，保持工作集规模与供给约束不变。
+        # 滞回防饥饿置换：仅当被移出工作集的已开始流真实断流超过 2 个时间片时，每片至多置换 1 条，
+        # 且要求让位成员未开始或拥有 >= 3 片安全缓冲，避免高频轮转引发车队效应和撤回抖动。
         if not fallback:
+            stall_trigger = 2.0 * self.interval
             starving_orphans = [
                 r
                 for r in waiting
                 if r.output_ids
                 and r.rid not in self.members
-                and (
-                    self.states[r.rid].stall_seconds > 0.0
-                    or self.states[r.rid].tokens / self.speed(r)
-                    <= self.interval + self.resume_cost(r)[1]
-                )
+                and self.states[r.rid].stall_seconds >= stall_trigger
             ]
             if starving_orphans:
-                starving_orphans.sort(
+                orphan = max(
+                    starving_orphans,
                     key=lambda r: (
-                        -self.states[r.rid].stall_seconds,
-                        self.states[r.rid].tokens / self.speed(r),
-                        self.states[r.rid].arrival,
-                    )
+                        self.states[r.rid].stall_seconds,
+                        -self.states[r.rid].arrival,
+                    ),
                 )
-                min_donor_cover = self.conservativeness * self.interval * 1.5
-                live_by_rid = {r.rid: r for r in live}
-                for orphan in starving_orphans:
-                    orphan_speed = self.speed(orphan)
-                    orphan_cover = self.states[orphan.rid].tokens / orphan_speed
-                    best_donor = None
-                    best_key = None
-                    for mid in self.members:
-                        donor = live_by_rid.get(mid)
-                        if donor is None:
+                orphan_speed = self.speed(orphan)
+                min_donor_cover = self.conservativeness * self.interval * 3.0
+                best_donor = None
+                best_key = None
+                for mid in self.members:
+                    donor = live_by_rid.get(mid)
+                    if donor is None:
+                        continue
+                    donor_speed = self.speed(donor)
+                    if demand - donor_speed + orphan_speed > capacity:
+                        continue
+                    if not donor.output_ids and mid not in running_ids:
+                        key = (0, -self.states[mid].arrival)
+                    else:
+                        if not donor.output_ids:
                             continue
-                        donor_speed = self.speed(donor)
-                        if demand - donor_speed + orphan_speed > capacity:
+                        if mid in running_ids and not self.safe_to_pause(donor):
                             continue
-                        if not donor.output_ids and mid not in running_ids:
-                            # 未开始的等待成员可无痛让位给已开始且即将断流的孤儿请求。
-                            key = (0, -self.states[mid].arrival)
-                        else:
-                            if not donor.output_ids:
-                                continue
-                            if mid in running_ids and not self.safe_to_pause(donor):
-                                continue
-                            if self.states[mid].stall_seconds > 0.0:
-                                continue
-                            donor_cover = self.states[mid].tokens / donor_speed
-                            donor_need = self.interval + (
-                                0.0 if mid in running_ids else self.resume_cost(donor)[1]
-                            )
-                            if (
-                                donor_cover <= donor_need
-                                or donor_cover < min_donor_cover
-                                or donor_cover <= orphan_cover + self.interval
-                            ):
-                                continue
-                            key = (1, -donor_cover)
-                        if best_key is None or key < best_key:
-                            best_key = key
-                            best_donor = donor
-                    if best_donor is None:
-                        break
+                        if self.states[mid].stall_seconds > 0.0:
+                            continue
+                        donor_cover = self.states[mid].tokens / donor_speed
+                        donor_need = self.interval + (
+                            0.0 if mid in running_ids else self.resume_cost(donor)[1]
+                        )
+                        if donor_cover <= donor_need or donor_cover < min_donor_cover:
+                            continue
+                        key = (1, -donor_cover)
+                    if best_key is None or key < best_key:
+                        best_key = key
+                        best_donor = donor
+                if best_donor is not None:
                     self.members.remove(best_donor.rid)
                     self.members.add(orphan.rid)
                     demand += orphan_speed - self.speed(best_donor)
