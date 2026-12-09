@@ -1527,13 +1527,13 @@ class Scheduler(
         # Init schedule policy and new token estimation
         # 服务启动时创建一份策略，跨批次保存请求的阅读进度以及计算和搬运的实测速率。
         if get_schedule().enable_tokenflow:
-            # 这一实现按单卡全注意力、自回归生成和同一调度循环计时。
-            # 关闭的是 CPU 的跨批 overlap 调度，GPU 的计算流和 KV 搬运流仍可并行。
+            # 这一实现按单卡全注意力、自回归生成运行；支持零开销 Overlap 调度
+            # （时间片内全异步重叠，仅在重规划边界借 should_process_last_batch_early 同步）。
             assert get_parallel().tp_size == get_parallel().pp_size == 1, (
                 "TokenFlow requires TP=PP=1"
             )
-            assert not self.attn_dp_enabled and not self.enable_overlap, (
-                "TokenFlow requires --disable-overlap-schedule and no DP attention"
+            assert not self.attn_dp_enabled, (
+                "TokenFlow does not support DP attention"
             )
             assert get_disagg().disaggregation_mode == "null", (
                 "TokenFlow requires colocated serving"
@@ -2302,6 +2302,8 @@ class Scheduler(
                     pop_and_process()
             elif batch is None:
                 # When the server is idle, do self-check and re-init some states
+                if self.tokenflow is not None:
+                    self.tokenflow.flush_idle()
                 self.on_idle()
 
             # Run sample of the current batch
@@ -2331,6 +2333,13 @@ class Scheduler(
                 last_batch_is_extend = last_batch.forward_mode.is_extend()
             if last_batch_is_extend:
                 return True
+
+        if self.tokenflow is not None and self.tokenflow.needs_sync(
+            self.running_batch.reqs, self.waiting_queue, self.chunked_req
+        ):
+            # TokenFlow 即将到达时间片重规划或预留耗尽边界，提前排空上一批结果，
+            # 确保后续 update/撤回读取到最新的 output_ids 与 kv_committed_len。
+            return True
 
         # The next batch's grammar bitmask needs this result's FSM advance.
         return last_batch.grammar_needs_sync()
@@ -4364,8 +4373,14 @@ class Scheduler(
         if self.tokenflow is not None:
             # update 决定谁该暂时让出 GPU。原生 release_req 负责保存可复用 KV 和释放请求槽，
             # 再把请求放回等待队列。filter_batch 同步收紧批次中的请求列表和张量索引。
+            allow_replan = not (
+                self.enable_overlap and bool(getattr(self, "result_queue", None))
+            )
             victims = self.tokenflow.update(
-                running_batch.reqs, self.waiting_queue, self.chunked_req
+                running_batch.reqs,
+                self.waiting_queue,
+                self.chunked_req,
+                allow_replan=allow_replan,
             )
             if victims:
                 keep = []
@@ -5417,9 +5432,15 @@ class Scheduler(
                             fwd_kwargs["input_ids_from_graph"] = True
 
                         # FIXME: pp is not compatible with overlap
+                        if self.tokenflow is not None:
+                            # 在 forward_stream 上打点并按本窗口预算提交写回；write_fence_stream
+                            # 保证 D2H 等前一步前向写完 KV，同时与当前步前向并发执行。
+                            self.tokenflow.begin_compute(batch)
                         batch_result = self.model_worker.forward_batch_generation(
                             batch, **fwd_kwargs
                         )
+                        if self.tokenflow is not None:
+                            self.tokenflow.compute_end.record()
                         # Deferred decode graph I/O owns this step's relay.
                         if batch.spec_algorithm.is_none() and not input_ids_from_graph:
                             self.future_map.publish(future_indices, batch.seq_lens + 1)

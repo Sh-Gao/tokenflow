@@ -284,3 +284,6 @@ artifacts/
 
 # Internal, non-published docs
 internal-docs/
+
+# Local P0/P1 benchmark outputs
+benchmark_p0/results_*

@@ -99,6 +99,9 @@ class TokenFlow:
         self.transfer_samples = {k: deque(maxlen=32) for k in ("load", "write")}
         self.seen_acks = {"write": {}, "load": {}}
         self.forward_start = None
+        self.forward_tokens = 0
+        # Overlap 模式下可能已发射下一批而前一批尚未 end_forward，用 FIFO 精确配对。
+        self.pending_forwards = deque()
         self.service_samples = deque(maxlen=128)
         self.last_result = None
         self.urgent = set()
@@ -127,29 +130,40 @@ class TokenFlow:
 
     def begin_forward(self, batch):
         # prefill 一次处理一段输入，decode 通常每条请求产出一个 token，计数口径不同。
-        self.forward_start = time.monotonic()
-        self.forward_tokens = (
+        start = time.monotonic()
+        tokens = (
             batch.extend_num_tokens
             if batch.forward_mode.is_extend()
             else len(batch.reqs)
         )
+        self.forward_start = start
+        self.forward_tokens = tokens
+        self.pending_forwards.append((start, tokens))
 
     def end_forward(self, batch):
-        # elapsed 计本批处理时间，cycle 还包含两批之间的调度和切换。
-        # 容量估算会乘以 decode 在总周期中的占比，给 prefill 等工作留出时间。
+        # elapsed 计本批跨度，cycle 还包含两批之间的调度和切换。
+        # Overlap 模式下用 FIFO 与 result_queue 一一配对，并取 min(elapsed, cycle) 剔除排队重叠。
         now = time.monotonic()
-        elapsed = now - self.forward_start
-        cycle = now - (self.last_result or self.forward_start)
+        if len(self.pending_forwards) > 1:
+            start, tokens = self.pending_forwards.popleft()
+        elif self.pending_forwards:
+            _, tokens = self.pending_forwards.popleft()
+            start = self.forward_start
+        else:
+            start, tokens = self.forward_start, self.forward_tokens
+        elapsed = now - start
+        cycle = now - (self.last_result or start)
         self.last_result = now
+        step_time = elapsed if elapsed < cycle else cycle
         # 每个周期记录 (decode 时间, 总时间)。例如一次 decode 花 0.1 秒，
         # 紧接的一次 prefill 花 0.3 秒，两者合计只有四分之一的时间在持续产出 decode token。
         self.service_samples.append(
-            (elapsed if batch.forward_mode.is_decode() else 0, cycle)
+            (step_time if batch.forward_mode.is_decode() else 0, cycle)
         )
         if batch.forward_mode.is_decode():
-            self.decode_samples.append((len(batch.reqs), elapsed))
-        elif batch.forward_mode.is_extend() and self.forward_tokens:
-            self.prefill_samples.append((self.forward_tokens, elapsed))
+            self.decode_samples.append((len(batch.reqs), step_time))
+        elif batch.forward_mode.is_extend() and tokens:
+            self.prefill_samples.append((tokens, step_time))
 
     def _decode_linear_fit(self):
         """纯浮点最小二乘拟合 (mean_x, mean_y, slope)，避免 statistics.mean 构造 Fraction。"""
@@ -546,7 +560,28 @@ class TokenFlow:
             for r in selected
         }
 
-    def update(self, running, waiting, chunked_req=None, *, now=None):
+    def needs_sync(self, running, waiting, chunked_req=None, *, now=None) -> bool:
+        """Overlap 模式下判断是否需先排空上一批结果，确保重规划与撤回无竞态。"""
+        if chunked_req is not None:
+            return False
+        if not running and not waiting:
+            return True
+        if not self.allowed:
+            return True
+        now = time.monotonic() if now is None else now
+        # 预留 5ms 余量，避免 should_process_last_batch_early 与 update 之间跨过时间片边界。
+        if now - self.last_schedule >= self.interval - 0.005:
+            return True
+        if self.output_limits is not None and any(
+            len(r.output_ids) + 1 >= self.output_limits.get(r.rid, math.inf)
+            for r in running
+        ):
+            return True
+        return False
+
+    def update(
+        self, running, waiting, chunked_req=None, *, now=None, allow_replan=True
+    ):
         """每轮更新消费量，需要换片时做两阶段选择，返回本轮要从运行批撤下的请求。"""
         now = time.monotonic() if now is None else now
         elapsed = now - self.last_update
@@ -588,8 +623,9 @@ class TokenFlow:
             self.last_schedule = -math.inf
             self.output_limits = {}
             return []
-        # 分块 prefill 跨多轮占用同一请求槽，先让原生逻辑接续。已有计划在到期或耗尽预算时重选。
-        if chunked_req is not None:
+        # 分块 prefill 跨多轮占用同一请求槽，先让原生逻辑接续。
+        # Overlap 模式下若上一批尚未处理完（allow_replan=False），本步只更新缓冲账本，推迟 1 步再重规划。
+        if chunked_req is not None or not allow_replan:
             return []
         exhausted = self.output_limits is not None and any(
             len(r.output_ids) >= self.output_limits.get(r.rid, math.inf)

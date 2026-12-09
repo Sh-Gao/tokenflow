@@ -549,5 +549,53 @@ class TestTokenFlow(unittest.TestCase):
         self.assertAlmostEqual(ref_obj[0], fast_obj[0], places=10)
         self.assertAlmostEqual(ref_obj[1], fast_obj[1], places=10)
 
+    def test_overlap_needs_sync_stays_async_mid_slice_and_syncs_at_boundary(self):
+        # 时间片内保持异步 overlap（needs_sync=False），仅在临近换片或预留耗尽时提前同步。
+        p, r = policy(tokenflow_interval=1.0), request("r", output=10)
+        now = p.last_update
+        p.update([r], [], now=now)
+        self.assertFalse(p.needs_sync([r], [], now=now + 0.5))
+        self.assertTrue(p.needs_sync([r], [], now=now + 0.996))
+        # chunked_req 续接期间不强行打断 overlap。
+        self.assertFalse(p.needs_sync([r], [], chunked_req=r, now=now + 2.0))
+        # output_ids 距离本片上限只差 1 个 token 时提前排空。
+        limit = p.output_limits[r.rid]
+        r.output_ids.extend([3] * (limit - 1 - len(r.output_ids)))
+        self.assertTrue(p.needs_sync([r], [], now=now + 0.2))
+
+    def test_overlap_allow_replan_false_defers_retraction_but_updates_buffers(self):
+        # 上一批结果尚未处理时（allow_replan=False），只推进缓冲账本、不触发撤回。
+        p = policy(memory=512)
+        p.decode_samples.append((2, 0.01))
+        a, b = request("a", output=80), request("b", output=80)
+        now = p.last_update
+        p.update([a, b], [], now=now)
+        victims = p.update(
+            [a, b], [request("new")], now=now + 2.0, allow_replan=False
+        )
+        self.assertEqual(victims, [])
+        self.assertAlmostEqual(p.states["a"].tokens, 40.0)
+
+    def test_overlap_fifo_forward_timing_pairs_pipelined_batches(self):
+        # Overlap 下连续发射两批（prefill 后紧接 decode），FIFO 应准确配对各自工作量。
+        p = policy()
+        prefill_batch = SimpleNamespace(
+            reqs=[request("p")],
+            extend_num_tokens=512,
+            forward_mode=SimpleNamespace(is_extend=lambda: True, is_decode=lambda: False),
+        )
+        decode_batch = SimpleNamespace(
+            reqs=[request("d1"), request("d2"), request("d3"), request("d4")],
+            extend_num_tokens=0,
+            forward_mode=SimpleNamespace(is_extend=lambda: False, is_decode=lambda: True),
+        )
+        p.begin_forward(prefill_batch)
+        p.begin_forward(decode_batch)
+        p.end_forward(prefill_batch)
+        p.end_forward(decode_batch)
+        self.assertEqual(p.prefill_samples[0][0], 512)
+        self.assertEqual(p.decode_samples[0][0], 4)
+        self.assertEqual(len(p.pending_forwards), 0)
+
 if __name__ == "__main__":
     unittest.main()
