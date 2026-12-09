@@ -1,0 +1,10 @@
+{
+  "suites": 16,
+  "measurements": 22,
+  "requests": {
+    "poisson4": 840,
+    "rotation": 96
+  },
+  "output_tokens": 1730096,
+  "failed": 0
+}

@@ -1,0 +1,143 @@
+[
+  {
+    "limit": 1,
+    "budget": 2048,
+    "initial_free": 8192,
+    "shared_prefix": false,
+    "merged_acks": 1,
+    "merged_requests": 1,
+    "transferred": 256,
+    "matched_lengths": [
+      256,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "kv_36_layers_equal": true,
+    "final_free": 8192
+  },
+  {
+    "limit": 2,
+    "budget": 2048,
+    "initial_free": 8192,
+    "shared_prefix": false,
+    "merged_acks": 1,
+    "merged_requests": 2,
+    "transferred": 512,
+    "matched_lengths": [
+      256,
+      256,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "kv_36_layers_equal": true,
+    "final_free": 8192
+  },
+  {
+    "limit": 4,
+    "budget": 2048,
+    "initial_free": 8192,
+    "shared_prefix": false,
+    "merged_acks": 1,
+    "merged_requests": 4,
+    "transferred": 1024,
+    "matched_lengths": [
+      256,
+      256,
+      256,
+      256,
+      0,
+      0,
+      0,
+      0
+    ],
+    "kv_36_layers_equal": true,
+    "final_free": 8192
+  },
+  {
+    "limit": 8,
+    "budget": 2048,
+    "initial_free": 8192,
+    "shared_prefix": false,
+    "merged_acks": 1,
+    "merged_requests": 8,
+    "transferred": 2048,
+    "matched_lengths": [
+      256,
+      256,
+      256,
+      256,
+      256,
+      256,
+      256,
+      256
+    ],
+    "kv_36_layers_equal": true,
+    "final_free": 8192
+  },
+  {
+    "limit": 8,
+    "budget": 896,
+    "initial_free": 8192,
+    "shared_prefix": false,
+    "merged_acks": 1,
+    "merged_requests": 4,
+    "transferred": 896,
+    "matched_lengths": [
+      256,
+      256,
+      256,
+      128,
+      0,
+      0,
+      0,
+      0
+    ],
+    "kv_36_layers_equal": true,
+    "final_free": 8192
+  },
+  {
+    "limit": 8,
+    "budget": 2048,
+    "initial_free": 544,
+    "shared_prefix": false,
+    "merged_acks": 1,
+    "merged_requests": 2,
+    "transferred": 512,
+    "matched_lengths": [
+      256,
+      256,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "kv_36_layers_equal": true,
+    "final_free": 8192
+  },
+  {
+    "limit": 2,
+    "budget": 512,
+    "initial_free": 8192,
+    "shared_prefix": true,
+    "merged_acks": 1,
+    "merged_requests": 2,
+    "transferred": 512,
+    "matched_lengths": [
+      256,
+      512
+    ],
+    "kv_36_layers_equal": true,
+    "final_free": 8192
+  }
+]

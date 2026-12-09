@@ -1,0 +1,15 @@
+{
+  "completed_jobs": 16,
+  "all_jobs_per_gpu_and_round": true,
+  "decode_threshold_tokens": 512,
+  "checkpointed_retractions": 12041,
+  "skipped_retractions": 0,
+  "forced_write_submissions": 0,
+  "all_jobs_had_early_loads": true,
+  "checked_paired_comparisons": 12,
+  "dispatch_span_ms": [
+    30.61341098509729,
+    38.95527310669422
+  ],
+  "matched_changed_runtime_files": 3
+}

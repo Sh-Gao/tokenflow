@@ -1,0 +1,21 @@
+{
+  "suite": "20261203-175838-525907_paper-complete-qwen3-8b-table2",
+  "input_sha256": "4f191497b3ad18e860d02c3d3829520f184118409071c457264bc5876c07cc8e",
+  "patch_sha256": "2b45e6e090b63784b64b8f8760194165adb5c57f1625e404f6d0a07ce257ddd2",
+  "model_revision": "b968826d9c46dd6066d109eabc6255188de91218",
+  "gpu_kv_tokens": 16384,
+  "gpus": [
+    0,
+    2,
+    4,
+    6
+  ],
+  "measurements": 8,
+  "requests": 640,
+  "failed_requests": 0,
+  "tokens_generated": 1310720,
+  "mean_input": 1024,
+  "mean_output": 2048,
+  "max_dispatch_span_ms": 40.37009086459875,
+  "paired_comparisons": 4
+}

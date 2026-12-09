@@ -1,0 +1,35 @@
+{
+  "recompute_suite": "20261201-171110-810856_paper-complete-qwen3-8b-recompute",
+  "verified_requests": 48,
+  "mechanism_counts": [
+    {
+      "gpu": 5,
+      "method": "full",
+      "prefill_partitions": 2
+    },
+    {
+      "gpu": 7,
+      "method": "no-prefill-partition",
+      "prefill_partitions": 0
+    },
+    {
+      "gpu": 7,
+      "method": "full",
+      "prefill_partitions": 2
+    },
+    {
+      "gpu": 5,
+      "method": "no-prefill-partition",
+      "prefill_partitions": 0
+    }
+  ],
+  "http_abort_suite": "20261201-1633_qwen3-paper-http-abort",
+  "http_abort": {
+    "cancelled_rid": "qwen3-paper-live-abort-000-end",
+    "abort_completion_tokens": 16,
+    "others_completed": 7,
+    "post_flush_output_ids_equal": true,
+    "reference_tokens": 32,
+    "input_sha256": "6e2da45a160b91c57bb840d3814da1f99cfbc3ba9be419af18bd908620a5ee81"
+  }
+}

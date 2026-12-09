@@ -1,0 +1,131 @@
+{
+  "totals": [
+    40,
+    2016,
+    3895616
+  ],
+  "suites": [
+    {
+      "suite": "20261205-220335-938698_joint-off-qwen3-8b-table2",
+      "grid": {
+        "0": "ABDC",
+        "2": "BCAD",
+        "4": "CDBA",
+        "6": "DACB"
+      },
+      "stage": "table2",
+      "tokenflow_checkpoint_threshold": 512,
+      "cases": [
+        "table2"
+      ],
+      "methods": [
+        "A",
+        "B",
+        "C",
+        "D"
+      ],
+      "repeats": 4,
+      "kv": 16384,
+      "gpus": [
+        0,
+        2,
+        4,
+        6
+      ],
+      "model": "Qwen3-8B",
+      "model_revision": "b968826d9c46dd6066d109eabc6255188de91218",
+      "mem_fraction": 0.76,
+      "revision": "4868f7d512044fb0694b9c0321eb7b7c459bfc63",
+      "source_sha256": "48a302cec1939e7d2998720f4bf48b3d6a7ca10988902200575f2abb22cfd7f0",
+      "patch_sha256": "3fc2222b07611e2da76be6a0d3e4e420bcaca26c1d262d3ff2075f69db752808",
+      "inputs": {
+        "table2": "4f191497b3ad18e860d02c3d3829520f184118409071c457264bc5876c07cc8e"
+      },
+      "input_source": "20261205-150850-449178_512-factorial-qwen3-8b-table2"
+    },
+    {
+      "suite": "20261205-220335-938692_joint-off-qwen3-8b-16k",
+      "grid": {
+        "3": "ABDC",
+        "7": "CDBA"
+      },
+      "stage": "16k",
+      "tokenflow_checkpoint_threshold": 512,
+      "cases": [
+        "long",
+        "poisson4"
+      ],
+      "methods": [
+        "A",
+        "C"
+      ],
+      "repeats": 4,
+      "kv": 16384,
+      "gpus": [
+        3,
+        7
+      ],
+      "model": "Qwen3-8B",
+      "model_revision": "b968826d9c46dd6066d109eabc6255188de91218",
+      "mem_fraction": 0.86,
+      "revision": "4868f7d512044fb0694b9c0321eb7b7c459bfc63",
+      "source_sha256": "48a302cec1939e7d2998720f4bf48b3d6a7ca10988902200575f2abb22cfd7f0",
+      "patch_sha256": "3fc2222b07611e2da76be6a0d3e4e420bcaca26c1d262d3ff2075f69db752808",
+      "inputs": {
+        "long": "ac0191673f477c516842d3e4167e7e1cad04421e071ee4bde9705ab4c90aacf9",
+        "poisson4": "3727bccfffd6d15f37760128633c6cf31aa2759e7e23e02ca5dced5108b0646f"
+      },
+      "input_source": "20261205-174801-064454_figure10-six-qwen3-8b-formal"
+    },
+    {
+      "suite": "20261205-224507-918852_joint-off-qwen3-8b-8k",
+      "grid": {
+        "3": "ABDC",
+        "7": "CDBA"
+      },
+      "stage": "8k",
+      "tokenflow_checkpoint_threshold": 512,
+      "cases": [
+        "long"
+      ],
+      "methods": [
+        "A",
+        "C"
+      ],
+      "repeats": 4,
+      "kv": 8192,
+      "gpus": [
+        3,
+        7
+      ],
+      "model": "Qwen3-8B",
+      "model_revision": "b968826d9c46dd6066d109eabc6255188de91218",
+      "mem_fraction": 0.86,
+      "revision": "4868f7d512044fb0694b9c0321eb7b7c459bfc63",
+      "source_sha256": "48a302cec1939e7d2998720f4bf48b3d6a7ca10988902200575f2abb22cfd7f0",
+      "patch_sha256": "3fc2222b07611e2da76be6a0d3e4e420bcaca26c1d262d3ff2075f69db752808",
+      "inputs": {
+        "long": "ac0191673f477c516842d3e4167e7e1cad04421e071ee4bde9705ab4c90aacf9"
+      },
+      "input_source": "20261205-174801-064454_figure10-six-qwen3-8b-formal"
+    }
+  ],
+  "check": "20261205-220211-612654_joint-off-qwen3-8b-check",
+  "equality": {
+    "matches": {
+      "A": true,
+      "B": true,
+      "C": true,
+      "D": true,
+      "S": true
+    },
+    "retractions": {
+      "A": 4,
+      "B": 4,
+      "C": 4,
+      "D": 4,
+      "S": 0
+    },
+    "baseline_output_tokens": 512
+  }
+}

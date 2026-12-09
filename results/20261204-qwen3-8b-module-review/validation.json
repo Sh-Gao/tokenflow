@@ -1,0 +1,55 @@
+{
+  "suite": "20261204-231404-413923_paper-complete-qwen3-8b-module-review",
+  "model": "Qwen3-8B",
+  "input_sha": "3727bccfffd6d15f37760128633c6cf31aa2759e7e23e02ca5dced5108b0646f",
+  "revision": "4868f7d512044fb0694b9c0321eb7b7c459bfc63",
+  "runs": 24,
+  "requests": 1440,
+  "tokens": 2839488,
+  "failed": 0,
+  "normalized_commands": 1,
+  "pairs": 18,
+  "off_grid": {
+    "0": [
+      "full",
+      "no-local-search",
+      "no-score-io",
+      "no-buffer-utility"
+    ],
+    "4": [
+      "no-buffer-utility",
+      "no-score-io",
+      "no-local-search",
+      "full"
+    ],
+    "2": [
+      "no-proactive-write",
+      "full",
+      "no-write-reorder",
+      "no-transfer-budget"
+    ],
+    "6": [
+      "no-transfer-budget",
+      "no-write-reorder",
+      "full",
+      "no-proactive-write"
+    ],
+    "3": [
+      "no-prefill-partition",
+      "no-urgent-resume",
+      "full",
+      "always-load"
+    ],
+    "7": [
+      "always-load",
+      "full",
+      "no-urgent-resume",
+      "no-prefill-partition"
+    ]
+  },
+  "joint_suite": "20261204-235122-783008_paper-complete-qwen3-8b-module-review-joint",
+  "joint_runs": 6,
+  "joint_requests": 360,
+  "joint_tokens": 709872,
+  "joint_failed": 0
+}

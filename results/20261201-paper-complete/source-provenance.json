@@ -1,0 +1,37 @@
+{
+  "baseline_commit": "1ac727550b7f0cd9b38f83b7f4140093c32cca80",
+  "previous_patch": "1234ad496f9512eb6e9b6268e4783a8d88d0995680ee30f72fcb307f2d88168a",
+  "delta_sha256": "1a463a6aaae89ffd930f128d9ca6ca4dea32cae1a332c907b8974ff5f56e9e48",
+  "runtime_files_verified": {
+    "python/sglang/srt/arg_groups/fields/schedule.py": "95947fdfc9176771119cee8a33627f21103e900b94f355c976e2ac9c3b7f1bf0",
+    "python/sglang/srt/managers/cache_controller.py": "89920cbe8a1301bec1faefe743bef15b22ac9812e2b8d4ca353dfad11c9cd100",
+    "python/sglang/srt/managers/scheduler.py": "36529b21b152f85bef9c6197d9ce06bd96b8452fa480625964fb0fcff9933992",
+    "python/sglang/srt/managers/tokenflow.py": "dd7bc732c58e160e1a95c9dcefd20a2197ca2a33309d6a5013cc719d0d963dd6",
+    "python/sglang/srt/mem_cache/hybrid_cache/hybrid_cache_controller.py": "540fb145815057e797d6174faee3d2c5a6c10b8a7812793c21c7d6cc48807f03",
+    "python/sglang/srt/mem_cache/unified_radix_cache.py": "a7a7df9692c127bc4c6294e09fc179e0f0500774512c42612a856ea0f62a5c8c"
+  },
+  "suites": {
+    "formal": {
+      "name": "20261201-000518-731041_paper-complete-formal",
+      "frozen_patch": "98c899e8d32b1c285c4082f5c0a0ca53aec1c4a9f1ba2a135fa25bec0ed19b3d"
+    },
+    "ablation": {
+      "name": "20261201-000459-188597_paper-complete-ablation",
+      "frozen_patch": "98c899e8d32b1c285c4082f5c0a0ca53aec1c4a9f1ba2a135fa25bec0ed19b3d"
+    },
+    "correctness": {
+      "name": "20261201-000354-364824_paper-complete-correctness",
+      "frozen_patch": "98c899e8d32b1c285c4082f5c0a0ca53aec1c4a9f1ba2a135fa25bec0ed19b3d"
+    },
+    "forced_recompute": {
+      "name": "20261201-005259-596127_paper-complete-recompute",
+      "frozen_patch": "64cbb748e0e5b26b082313c401916cad63ea93d0cf762a482732a7226ffc888a"
+    }
+  },
+  "same_runtime_ast": true,
+  "srt_py_files": 2351,
+  "srt_sha256": "778842f3a86604b6cb32f13f099204a24fed08a475bc0ba90edbc41bf961a5d1",
+  "all_srt_python_bytes_equal": true,
+  "previous_srt_sha256": "567c32f0d64b39d598940de6a9b60262fd4862d32a039f152844719f48195d25",
+  "baseline_srt_sha256": "c327d660f7b999ef0a7bb371394be5a3ef9a606649778dd93e916a39ff98666e"
+}

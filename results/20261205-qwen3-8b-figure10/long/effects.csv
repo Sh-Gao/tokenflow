@@ -1,0 +1,2 @@
+kv,case,contrast,saved_pct,raw_tps_pct,effective_tps_pct,duration_s_delta,raw_tps_delta,effective_tps_delta,ttft_s_delta,p99_ttft_s_delta,stall_s_delta,p95_stall_s_delta,stalled_over_1s_delta,single_over_10s_delta,retractions_delta,qos_1_1_delta,active_streams_delta,stalled_streams_delta
+8192,long,BC,-0.1434262225967431,0.07302611294841022,-4.187468886645557,-0.11016736284364015,-0.17117228157539444,-2.472625879899816,2.5825331243831897,12.139667868235847,-0.6519930569891585,-5.079791919322451,0.0,-0.5,-1.0,-2.6539780691686943,-0.21169221240710545,-0.06750765902346315

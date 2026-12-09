@@ -1,0 +1,163 @@
+{
+  "measurements": 108,
+  "requests": 3312,
+  "tokens": 5733792,
+  "preflight": "20261205-172119-170240_figure10-six-qwen3-8b-correctness",
+  "token_check": {
+    "matches": {
+      "S": true,
+      "B": true,
+      "C": true,
+      "D": true,
+      "E": true,
+      "F": true
+    },
+    "retractions": {
+      "S": 0,
+      "B": 4,
+      "C": 4,
+      "D": 4,
+      "E": 4,
+      "F": 4
+    },
+    "baseline_output_tokens": 512
+  },
+  "suites": [
+    {
+      "suite": "20261205-172244-422154_figure10-six-qwen3-8b-formal",
+      "arms": {
+        "0": "ABFCED",
+        "2": "BCADFE",
+        "3": "CDBEAF",
+        "4": "DECFBA",
+        "6": "EFDACB",
+        "7": "FAEBDC"
+      },
+      "threshold": 512,
+      "flags": {
+        "A": [],
+        "B": [],
+        "C": [
+          "--tokenflow-segment-ack"
+        ],
+        "D": [
+          "--tokenflow-segment-ack",
+          "--tokenflow-reclaim"
+        ],
+        "E": [
+          "--tokenflow-segment-ack",
+          "--tokenflow-reclaim",
+          "--tokenflow-continuous-load"
+        ],
+        "F": [
+          "--tokenflow-segment-ack",
+          "--tokenflow-reclaim",
+          "--tokenflow-continuous-load"
+        ]
+      },
+      "stage": "formal",
+      "cases": [
+        "long"
+      ],
+      "methods": [
+        "A",
+        "B",
+        "C",
+        "D",
+        "E",
+        "F"
+      ],
+      "repeats": 6,
+      "kv": 8192,
+      "gpus": [
+        0,
+        2,
+        3,
+        4,
+        6,
+        7
+      ],
+      "model": "Qwen3-8B",
+      "model_revision": "b968826d9c46dd6066d109eabc6255188de91218",
+      "mem_fraction": 0.86,
+      "revision": "4868f7d512044fb0694b9c0321eb7b7c459bfc63",
+      "patch_sha256": "2e14066ef67c7771eab22581b8b6134fed28e479189835d8651c1c77bf14447a",
+      "inputs": {
+        "long": "ac0191673f477c516842d3e4167e7e1cad04421e071ee4bde9705ab4c90aacf9"
+      },
+      "qos_weights": {
+        "ttft": 1,
+        "stall": 1
+      }
+    },
+    {
+      "suite": "20261205-174801-064454_figure10-six-qwen3-8b-formal",
+      "arms": {
+        "0": "ABFCED",
+        "2": "BCADFE",
+        "3": "CDBEAF",
+        "4": "DECFBA",
+        "6": "EFDACB",
+        "7": "FAEBDC"
+      },
+      "threshold": 512,
+      "flags": {
+        "A": [],
+        "B": [],
+        "C": [
+          "--tokenflow-segment-ack"
+        ],
+        "D": [
+          "--tokenflow-segment-ack",
+          "--tokenflow-reclaim"
+        ],
+        "E": [
+          "--tokenflow-segment-ack",
+          "--tokenflow-reclaim",
+          "--tokenflow-continuous-load"
+        ],
+        "F": [
+          "--tokenflow-segment-ack",
+          "--tokenflow-reclaim",
+          "--tokenflow-continuous-load"
+        ]
+      },
+      "stage": "formal",
+      "cases": [
+        "long",
+        "poisson4"
+      ],
+      "methods": [
+        "A",
+        "B",
+        "C",
+        "D",
+        "E",
+        "F"
+      ],
+      "repeats": 6,
+      "kv": 16384,
+      "gpus": [
+        0,
+        2,
+        3,
+        4,
+        6,
+        7
+      ],
+      "model": "Qwen3-8B",
+      "model_revision": "b968826d9c46dd6066d109eabc6255188de91218",
+      "mem_fraction": 0.86,
+      "revision": "4868f7d512044fb0694b9c0321eb7b7c459bfc63",
+      "patch_sha256": "2e14066ef67c7771eab22581b8b6134fed28e479189835d8651c1c77bf14447a",
+      "inputs": {
+        "long": "ac0191673f477c516842d3e4167e7e1cad04421e071ee4bde9705ab4c90aacf9",
+        "poisson4": "3727bccfffd6d15f37760128633c6cf31aa2759e7e23e02ca5dced5108b0646f"
+      },
+      "qos_weights": {
+        "ttft": 1,
+        "stall": 1
+      }
+    }
+  ]
+}

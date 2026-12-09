@@ -1,0 +1,19 @@
+{
+  "manifest": [
+    {
+      "suite": "20261205-013847-702158_kv-arrivals-qwen3-8b-formal-long",
+      "kv": 8192,
+      "revision": "4868f7d512044fb0694b9c0321eb7b7c459bfc63",
+      "model_revision": "b968826d9c46dd6066d109eabc6255188de91218",
+      "inputs": {
+        "long": "ac0191673f477c516842d3e4167e7e1cad04421e071ee4bde9705ab4c90aacf9"
+      },
+      "patch": "a17d6e6416d4281c0f05aaf202f268ff2d32dcd42c4ac130b62f8de1353c58fb"
+    }
+  ],
+  "runs": 8,
+  "requests": 128,
+  "tokens": 163840,
+  "failed": 0,
+  "pairs": 4
+}

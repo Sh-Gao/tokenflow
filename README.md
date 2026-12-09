@@ -1,5 +1,21 @@
 # SGLang: Fast inference for LLMs and multimodal models
 
+## TokenFlow 精简版与实验结果
+
+本分支收录基于 SGLang 的流式抢占调度和分层 KV 缓存实现。纯 decode 主动备份的默认阈值为 512 token。当前精简版的实验使用 Qwen3-8B BF16 和单张 RTX A5000，每种负载做三对同卡测量。
+
+| 四种负载合并 | 原生 SGLang | 精简版 |
+|---|---:|---:|
+| 原始吞吐（输出 token/s） | 189.77 | 248.42 |
+| 平均首 token 等待（秒） | 310.40 | 199.61 |
+| 首 token 后平均累计卡顿（秒） | 0.010 | 10.70 |
+
+精简版使用 20 GB 主机 HiCache，原生对照关闭 HiCache。按每秒 20 token 消费回放，精简版 780 条观测中有 191 条出现超过 10 秒的连续停顿。实验涵盖两档突发与两档泊松到达。
+
+[完整对照报告](results/20261207-qwen3-core-native/report.md) · [I/O 微基准](results/20261208-core-io-micro/report.md) · [全部实验与复算方法](results/README.md)
+
+![Qwen3-8B 四种历史负载对比](results/20261207-qwen3-core-native/comparison.png)
+
 ## TokenFlow 核心版阅读指南
 
 第一次读推理服务端，可以跟着一条流式请求，从 HTTP 入站读到 GPU 调度、缓存恢复和文本回传。每一步都附有本副本的源码行链接。[推理服务端逐行教程](INFERENCE_SERVER_GUIDE.zh-CN.md)

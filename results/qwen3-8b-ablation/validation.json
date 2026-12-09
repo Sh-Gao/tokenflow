@@ -1,0 +1,91 @@
+{
+  "model": "Qwen3-8B",
+  "model_revision": "b968826d9c46dd6066d109eabc6255188de91218",
+  "source": "1ac727550b7f0cd9b38f83b7f4140093c32cca80",
+  "patch_sha256": "fd8189fd3929590277eee3123f833df1e70f48600d932b68aa47629c24d4dfea",
+  "inputs": {
+    "light": "cbdd6f8dafe0bb13daf400ed9f7d309132f827c33d5af8e3bc95d0464061bd9e",
+    "mixed": "e34de3b4b52050138a46a1e2e358b41a3da307563bbbcd5c6d99b6fa9dfe93bc",
+    "overload": "637bdf800b844b3b0637bc160e4a74d6d6a88270eb73fb210b3722266b1102f3",
+    "rotation": "6e2da45a160b91c57bb840d3814da1f99cfbc3ba9be419af18bd908620a5ee81"
+  },
+  "suites": [
+    "20261202-224538-111344_paper-complete-qwen3-8b-ablation",
+    "20261202-224538-111347_paper-complete-qwen3-8b-ablation",
+    "20261202-224538-111489_paper-complete-qwen3-8b-ablation"
+  ],
+  "switches": 17,
+  "measurements": 168,
+  "requests": 1596,
+  "output_tokens": 878976,
+  "failed_requests": 0,
+  "per_gpu_comparisons": 144,
+  "per_workload_comparisons": 72,
+  "matching_texts": 622,
+  "compared_texts": 1368,
+  "repeat_full": {
+    "suite": "20261202-233125-138703_paper-complete-qwen3-8b-ablation",
+    "pairs": 24,
+    "requests": 228,
+    "matching_texts": 120,
+    "texts_by_case": {
+      "rotation": 23,
+      "mixed": 16,
+      "light": 12,
+      "overload": 69
+    }
+  },
+  "recompute": {
+    "suite": "20261202-233732-741651_paper-complete-qwen3-8b-recompute",
+    "requests": 48
+  },
+  "correctness": {
+    "suite": "20261202-233732-741663_paper-complete-qwen3-8b-correctness",
+    "requests": 80,
+    "matches": {
+      "full": true,
+      "forced": true,
+      "native-scheduler": true,
+      "no-working-set": true,
+      "no-safety": true,
+      "no-capacity": true,
+      "no-slice-budget": true,
+      "no-pressure-gate": true,
+      "no-buffer-utility": true,
+      "no-urgent-resume": true,
+      "no-local-search": true,
+      "no-score-io": true,
+      "always-load": true,
+      "no-prefill-partition": true,
+      "no-proactive-write": true,
+      "no-write-reorder": true,
+      "no-transfer-budget": true,
+      "serial-io": true,
+      "no-load-evict-overlap": true,
+      "baseline": true
+    },
+    "retractions": {
+      "full": 0,
+      "forced": 4,
+      "native-scheduler": 0,
+      "no-working-set": 0,
+      "no-safety": 0,
+      "no-capacity": 0,
+      "no-slice-budget": 0,
+      "no-pressure-gate": 0,
+      "no-buffer-utility": 0,
+      "no-urgent-resume": 0,
+      "no-local-search": 0,
+      "no-score-io": 0,
+      "always-load": 0,
+      "no-prefill-partition": 0,
+      "no-proactive-write": 0,
+      "no-write-reorder": 0,
+      "no-transfer-budget": 0,
+      "serial-io": 0,
+      "no-load-evict-overlap": 0,
+      "baseline": 0
+    },
+    "baseline_output_tokens": 512
+  }
+}

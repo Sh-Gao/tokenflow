@@ -1,0 +1,92 @@
+{
+  "measurements": 24,
+  "requests": 1560,
+  "outputs": 3107226,
+  "pairs": 12,
+  "config": {
+    "stage": "formal",
+    "cases": [
+      "burst60",
+      "burst80",
+      "poisson2",
+      "poisson4"
+    ],
+    "methods": [
+      "core",
+      "baseline"
+    ],
+    "repeats": 3,
+    "kv": 16384,
+    "gpus": [
+      0,
+      4,
+      6,
+      2,
+      3,
+      7
+    ],
+    "model": "Qwen3-8B",
+    "model_revision": "b968826d9c46dd6066d109eabc6255188de91218",
+    "mem_fraction": 0.76,
+    "revision": "1ac727550b7f0cd9b38f83b7f4140093c32cca80",
+    "patch_sha256": "20f9e48f36ee8d3d6403940af971cc29cea299306d00a4497afa39bcd2d7edf8",
+    "inputs": {
+      "poisson2": "21f634396fd949495f1716a61022c8e346b5ff49b7c85445e7402d6441bb6bf9",
+      "burst60": "7020b20eb1048d2ffbc5b539ead92b7271e0634d1552321b6aca7100eee42242",
+      "poisson4": "3727bccfffd6d15f37760128633c6cf31aa2759e7e23e02ca5dced5108b0646f",
+      "burst80": "1f7b56bb18faf0dab37904bafb075646d622233cb9ef314f2b75e49bd3123000"
+    },
+    "qos_weights": {
+      "ttft": 1,
+      "stall": 1
+    },
+    "host_cache_gb": 20,
+    "input_source": "20261201-162544-027618_paper-complete-qwen3-8b-formal",
+    "default_checkpoint_threshold": 512,
+    "first_and_cases": {
+      "0": [
+        "core",
+        [
+          "burst60",
+          "burst80"
+        ]
+      ],
+      "4": [
+        "baseline",
+        [
+          "poisson2",
+          "burst80"
+        ]
+      ],
+      "6": [
+        "core",
+        [
+          "poisson4",
+          "burst80"
+        ]
+      ],
+      "2": [
+        "baseline",
+        [
+          "burst60",
+          "poisson2"
+        ]
+      ],
+      "3": [
+        "baseline",
+        [
+          "poisson4",
+          "burst60"
+        ]
+      ],
+      "7": [
+        "core",
+        [
+          "poisson2",
+          "poisson4"
+        ]
+      ]
+    },
+    "core_blob": "b960462920637a139ffbe2592419f80b72873006"
+  }
+}

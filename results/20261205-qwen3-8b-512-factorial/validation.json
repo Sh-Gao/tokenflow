@@ -1,0 +1,33 @@
+{
+  "suite": "20261205-150850-449178_512-factorial-qwen3-8b-table2",
+  "preflight": "20261205-150716-537910_512-factorial-qwen3-8b-correctness",
+  "input_sha256": "4f191497b3ad18e860d02c3d3829520f184118409071c457264bc5876c07cc8e",
+  "patch_sha256": "9e6166d6a09ca6510ff8a96aaab2302a0c01fedd04eed0ed56915eea9584caa4",
+  "revision": "4868f7d512044fb0694b9c0321eb7b7c459bfc63",
+  "model_revision": "b968826d9c46dd6066d109eabc6255188de91218",
+  "runs": 16,
+  "requests": 1280,
+  "tokens": 2621440,
+  "failed": 0,
+  "threshold": 512,
+  "normalized_commands": 1,
+  "preflight_tokens": {
+    "matches": {
+      "baseline": true,
+      "full": true,
+      "forced": true,
+      "no-load-evict-overlap": true,
+      "no-proactive-write": true,
+      "no-periodic-or-overlap": true
+    },
+    "retractions": {
+      "baseline": 0,
+      "full": 0,
+      "forced": 4,
+      "no-load-evict-overlap": 4,
+      "no-proactive-write": 4,
+      "no-periodic-or-overlap": 4
+    },
+    "baseline_output_tokens": 512
+  }
+}

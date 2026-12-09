@@ -1,0 +1,4 @@
+suite,model,method,case,gpu,round,slice_exhaustions,schedules,working_set_admissions,proactive_preemptions,checkpoint_steps,safe_admission_blocks,local_swaps,unpressured_slices,skipped_auto_actions,timed_write_windows,write_window_overruns,write_window_overrun_s,retract_enqueue_tokens,retract_enqueue_ops,retract_calls,queue_head_changes,write_submissions,write_tokens,partial_write_submissions,forced_write_submissions
+20261205-002926-238607_retract-only-overlap-qwen3-8b-correctness,Qwen3-8B,full,consistency,4,r0,0,8,7,0,219,1,1,2,19,,,,,,,,,,,
+20261205-002926-238607_retract-only-overlap-qwen3-8b-correctness,Qwen3-8B,forced,consistency,6,r0,0,8,7,0,232,1,,2,20,4,0,0,704,8,4,0,4,704,0,0
+20261205-002926-238607_retract-only-overlap-qwen3-8b-correctness,Qwen3-8B,no-load-evict-overlap,consistency,2,r0,0,8,7,0,230,1,,2,20,4,0,0,704,8,4,0,4,704,0,0

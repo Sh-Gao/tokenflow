@@ -1,0 +1,5 @@
+suite,method,case,gpu,round,slice_exhaustions,schedules,working_set_admissions,proactive_preemptions,checkpoint_steps,write_reorders,timed_write_windows,write_window_overruns,write_window_overrun_s,checkpoint_tokens,prefill_partitions,safe_admission_blocks,local_swaps,unpressured_slices,working_set_removals,queue_head_changes,write_submissions,write_tokens,partial_write_submissions,forced_write_submissions
+20261201-005259-596127_paper-complete-recompute,full,replay,5,r0,0,18,18,5,538,368,189,0,0,3904,2,1,8,4,3,0,189,10736,2,0
+20261201-005259-596127_paper-complete-recompute,no-prefill-partition,replay,7,r0,0,17,18,5,543,447,230,0,0,3904,,1,8,5,3,1,230,10736,2,0
+20261201-005259-596127_paper-complete-recompute,full,replay,7,r1,0,17,18,5,538,367,188,0,0,3904,2,1,8,5,3,0,188,10736,2,0
+20261201-005259-596127_paper-complete-recompute,no-prefill-partition,replay,5,r1,0,17,18,5,543,447,230,0,0,3904,,1,8,5,3,1,230,10736,2,0

@@ -1,0 +1,50 @@
+{
+  "full": {
+    "files": 2351,
+    "hash": "778842f3a86604b6cb32f13f099204a24fed08a475bc0ba90edbc41bf961a5d1",
+    "repo": "tokenflow-paper",
+    "commit": "1ac727550b7f0cd9b38f83b7f4140093c32cca80"
+  },
+  "previous": {
+    "files": 2351,
+    "hash": "567c32f0d64b39d598940de6a9b60262fd4862d32a039f152844719f48195d25",
+    "repo": "tokenflow/source/sglang-paper-tokenflow",
+    "commit": "1ac727550b7f0cd9b38f83b7f4140093c32cca80"
+  },
+  "baseline": {
+    "files": 2350,
+    "hash": "c327d660f7b999ef0a7bb371394be5a3ef9a606649778dd93e916a39ff98666e",
+    "repo": "tokenflow/source/sglang-latest-baseline",
+    "commit": "1ac727550b7f0cd9b38f83b7f4140093c32cca80"
+  },
+  "snapshots": {
+    "correctness": {
+      "suite": "20261201-162234-524040_paper-complete-qwen3-8b-correctness",
+      "serving_source_bytes_match": true,
+      "source_patch_sha256": "dfa6c6ccfb24404ada250b9271e91166b4fc000734d6a67d3599af61f5eebd29",
+      "actual_kv_target": 4096,
+      "mem_fraction": 0.75
+    },
+    "formal": {
+      "suite": "20261201-162544-027618_paper-complete-qwen3-8b-formal",
+      "serving_source_bytes_match": true,
+      "source_patch_sha256": "d5be2f71b17e5b9ade884a65dd76285c40170795de2925f49865bfcee5320d10",
+      "actual_kv_target": 16384,
+      "mem_fraction": 0.76
+    },
+    "ablation": {
+      "suite": "20261201-162544-053515_paper-complete-qwen3-8b-ablation",
+      "serving_source_bytes_match": true,
+      "source_patch_sha256": "d5be2f71b17e5b9ade884a65dd76285c40170795de2925f49865bfcee5320d10",
+      "actual_kv_target": 4096,
+      "mem_fraction": 0.75
+    },
+    "recompute": {
+      "suite": "20261201-171110-810856_paper-complete-qwen3-8b-recompute",
+      "serving_source_bytes_match": true,
+      "source_patch_sha256": "63070804c7952f8f73c83ab7139a86d4a1751507e332f1b40bd8b1f2db329f12",
+      "actual_kv_target": 8192,
+      "mem_fraction": 0.75
+    }
+  }
+}

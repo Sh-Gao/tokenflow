@@ -1,0 +1,12 @@
+{
+  "suite": "20261204-154151-775556_paper-complete-qwen3-8b-conservativeness",
+  "revision": "4868f7d512044fb0694b9c0321eb7b7c459bfc63",
+  "model": "Qwen3-8B",
+  "input_sha256": "3727bccfffd6d15f37760128633c6cf31aa2759e7e23e02ca5dced5108b0646f",
+  "measurements": 18,
+  "requests": 1080,
+  "tokens": 2129616,
+  "failed": 0,
+  "normalized_commands": 1,
+  "pairs": 12
+}

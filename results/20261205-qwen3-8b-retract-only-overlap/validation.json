@@ -1,0 +1,30 @@
+{
+  "suite": "20261205-003054-564012_retract-only-overlap-qwen3-8b-formal",
+  "preflight": "20261205-002926-238607_retract-only-overlap-qwen3-8b-correctness",
+  "patch_sha256": "9315344f403ef99ca7f441c2625d87b36b28c215b1c83539c22f181212112cfb",
+  "input_sha256": "3727bccfffd6d15f37760128633c6cf31aa2759e7e23e02ca5dced5108b0646f",
+  "model": "Qwen3-8B",
+  "model_revision": "b968826d9c46dd6066d109eabc6255188de91218",
+  "measurements": 12,
+  "requests": 720,
+  "failed": 0,
+  "pairs": 6,
+  "matching_commands": true,
+  "no_pre_retraction_writes": true,
+  "enqueue_equals_written": true,
+  "token_check": {
+    "matches": {
+      "baseline": true,
+      "full": true,
+      "forced": true,
+      "no-load-evict-overlap": true
+    },
+    "retractions": {
+      "baseline": 0,
+      "full": 0,
+      "forced": 4,
+      "no-load-evict-overlap": 4
+    },
+    "baseline_output_tokens": 512
+  }
+}

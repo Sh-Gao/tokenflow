@@ -1,0 +1,11 @@
+{
+  "formal_measurements": 36,
+  "formal_requests": 2340,
+  "ablation_measurements": 64,
+  "ablation_requests": 608,
+  "failed_requests": 0,
+  "same_inputs_and_KV_capacity": true,
+  "server_prompt_lengths_verified": true,
+  "server_model_topology_backend_and_variant_verified": true,
+  "SSE_metrics_recomputed": true
+}

@@ -1,0 +1,200 @@
+{
+  "measurements": 80,
+  "requests": 1632,
+  "tokens": 2421056,
+  "suites": [
+    {
+      "suite": "20261205-162323-261295_figure10-512-qwen3-8b-formal",
+      "arms": {
+        "0": "ABC",
+        "4": "BAC"
+      },
+      "threshold": 512,
+      "stage": "formal",
+      "cases": [
+        "burst",
+        "waves",
+        "spaced",
+        "long"
+      ],
+      "methods": [
+        "full",
+        "no-load-evict-overlap"
+      ],
+      "repeats": 3,
+      "kv": 8192,
+      "gpus": [
+        0,
+        4
+      ],
+      "model": "Qwen3-8B",
+      "model_revision": "b968826d9c46dd6066d109eabc6255188de91218",
+      "mem_fraction": 0.86,
+      "revision": "4868f7d512044fb0694b9c0321eb7b7c459bfc63",
+      "patch_sha256": "62a71be53ae33f5470f217318ce991bee7446e91f987c5afd2b99cda6ab338bb",
+      "previous_sha256": "1234ad496f9512eb6e9b6268e4783a8d88d0995680ee30f72fcb307f2d88168a",
+      "inputs": {
+        "long": "ac0191673f477c516842d3e4167e7e1cad04421e071ee4bde9705ab4c90aacf9",
+        "waves": "a25ff2d4fb9ca39998ea0bffdac607f986cfee09a2ec3d9beccede7e274340c5",
+        "spaced": "54809dcf1ba423c25f23c6fd8f316edb091c419982181c00722c7399d4cf66f6",
+        "burst": "05f28f9552cecda10598b7eeaaca3d7acc35c15cdb70be0c7ee7cb83d8620f57"
+      },
+      "qos_weights": {
+        "ttft": 1,
+        "stall": 1
+      }
+    },
+    {
+      "suite": "20261205-162324-263457_figure10-512-qwen3-8b-formal",
+      "arms": {
+        "2": "ABC",
+        "6": "BAC"
+      },
+      "threshold": 512,
+      "stage": "formal",
+      "cases": [
+        "burst",
+        "waves",
+        "spaced",
+        "long"
+      ],
+      "methods": [
+        "full",
+        "no-load-evict-overlap"
+      ],
+      "repeats": 3,
+      "kv": 16384,
+      "gpus": [
+        2,
+        6
+      ],
+      "model": "Qwen3-8B",
+      "model_revision": "b968826d9c46dd6066d109eabc6255188de91218",
+      "mem_fraction": 0.86,
+      "revision": "4868f7d512044fb0694b9c0321eb7b7c459bfc63",
+      "patch_sha256": "62a71be53ae33f5470f217318ce991bee7446e91f987c5afd2b99cda6ab338bb",
+      "previous_sha256": "1234ad496f9512eb6e9b6268e4783a8d88d0995680ee30f72fcb307f2d88168a",
+      "inputs": {
+        "long": "ac0191673f477c516842d3e4167e7e1cad04421e071ee4bde9705ab4c90aacf9",
+        "waves": "a25ff2d4fb9ca39998ea0bffdac607f986cfee09a2ec3d9beccede7e274340c5",
+        "spaced": "54809dcf1ba423c25f23c6fd8f316edb091c419982181c00722c7399d4cf66f6",
+        "burst": "05f28f9552cecda10598b7eeaaca3d7acc35c15cdb70be0c7ee7cb83d8620f57"
+      },
+      "qos_weights": {
+        "ttft": 1,
+        "stall": 1
+      }
+    },
+    {
+      "suite": "20261205-162325-264781_figure10-512-qwen3-8b-formal",
+      "arms": {
+        "3": "ABC",
+        "7": "BAC"
+      },
+      "threshold": 512,
+      "stage": "formal",
+      "cases": [
+        "burst",
+        "waves",
+        "spaced",
+        "long"
+      ],
+      "methods": [
+        "full",
+        "no-load-evict-overlap"
+      ],
+      "repeats": 3,
+      "kv": 32768,
+      "gpus": [
+        3,
+        7
+      ],
+      "model": "Qwen3-8B",
+      "model_revision": "b968826d9c46dd6066d109eabc6255188de91218",
+      "mem_fraction": 0.86,
+      "revision": "4868f7d512044fb0694b9c0321eb7b7c459bfc63",
+      "patch_sha256": "62a71be53ae33f5470f217318ce991bee7446e91f987c5afd2b99cda6ab338bb",
+      "previous_sha256": "1234ad496f9512eb6e9b6268e4783a8d88d0995680ee30f72fcb307f2d88168a",
+      "inputs": {
+        "long": "ac0191673f477c516842d3e4167e7e1cad04421e071ee4bde9705ab4c90aacf9",
+        "waves": "a25ff2d4fb9ca39998ea0bffdac607f986cfee09a2ec3d9beccede7e274340c5",
+        "spaced": "54809dcf1ba423c25f23c6fd8f316edb091c419982181c00722c7399d4cf66f6",
+        "burst": "05f28f9552cecda10598b7eeaaca3d7acc35c15cdb70be0c7ee7cb83d8620f57"
+      },
+      "qos_weights": {
+        "ttft": 1,
+        "stall": 1
+      }
+    },
+    {
+      "suite": "20261205-164214-677775_figure10-512-qwen3-8b-formal",
+      "arms": {
+        "3": "AB",
+        "7": "BA"
+      },
+      "threshold": 512,
+      "stage": "formal",
+      "cases": [
+        "poisson4"
+      ],
+      "methods": [
+        "full",
+        "no-load-evict-overlap"
+      ],
+      "repeats": 2,
+      "kv": 16384,
+      "gpus": [
+        3,
+        7
+      ],
+      "model": "Qwen3-8B",
+      "model_revision": "b968826d9c46dd6066d109eabc6255188de91218",
+      "mem_fraction": 0.86,
+      "revision": "4868f7d512044fb0694b9c0321eb7b7c459bfc63",
+      "patch_sha256": "62a71be53ae33f5470f217318ce991bee7446e91f987c5afd2b99cda6ab338bb",
+      "previous_sha256": "1234ad496f9512eb6e9b6268e4783a8d88d0995680ee30f72fcb307f2d88168a",
+      "inputs": {
+        "poisson4": "3727bccfffd6d15f37760128633c6cf31aa2759e7e23e02ca5dced5108b0646f"
+      },
+      "qos_weights": {
+        "ttft": 1,
+        "stall": 1
+      }
+    },
+    {
+      "suite": "20261205-164544-705019_figure10-512-qwen3-8b-formal",
+      "arms": {
+        "2": "AB",
+        "6": "BA"
+      },
+      "threshold": 512,
+      "stage": "formal",
+      "cases": [
+        "poisson4"
+      ],
+      "methods": [
+        "full",
+        "no-load-evict-overlap"
+      ],
+      "repeats": 2,
+      "kv": 32768,
+      "gpus": [
+        2,
+        6
+      ],
+      "model": "Qwen3-8B",
+      "model_revision": "b968826d9c46dd6066d109eabc6255188de91218",
+      "mem_fraction": 0.86,
+      "revision": "4868f7d512044fb0694b9c0321eb7b7c459bfc63",
+      "patch_sha256": "62a71be53ae33f5470f217318ce991bee7446e91f987c5afd2b99cda6ab338bb",
+      "previous_sha256": "1234ad496f9512eb6e9b6268e4783a8d88d0995680ee30f72fcb307f2d88168a",
+      "inputs": {
+        "poisson4": "3727bccfffd6d15f37760128633c6cf31aa2759e7e23e02ca5dced5108b0646f"
+      },
+      "qos_weights": {
+        "ttft": 1,
+        "stall": 1
+      }
+    }
+  ]
+}

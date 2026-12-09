@@ -1,0 +1,42 @@
+{
+  "measurements": 4,
+  "requests": 64,
+  "tokens": 81920,
+  "suites": [
+    {
+      "suite": "20261205-165702-698581_figure10-512-qwen3-8b-formal",
+      "arms": {
+        "4": "CB",
+        "0": "BC"
+      },
+      "threshold": 512,
+      "stage": "formal",
+      "cases": [
+        "long"
+      ],
+      "methods": [
+        "no-load-evict-overlap",
+        "no-load-evict-overlap"
+      ],
+      "repeats": 2,
+      "kv": 8192,
+      "gpus": [
+        4,
+        0
+      ],
+      "model": "Qwen3-8B",
+      "model_revision": "b968826d9c46dd6066d109eabc6255188de91218",
+      "mem_fraction": 0.86,
+      "revision": "4868f7d512044fb0694b9c0321eb7b7c459bfc63",
+      "patch_sha256": "62a71be53ae33f5470f217318ce991bee7446e91f987c5afd2b99cda6ab338bb",
+      "previous_sha256": "1234ad496f9512eb6e9b6268e4783a8d88d0995680ee30f72fcb307f2d88168a",
+      "inputs": {
+        "long": "ac0191673f477c516842d3e4167e7e1cad04421e071ee4bde9705ab4c90aacf9"
+      },
+      "qos_weights": {
+        "ttft": 1,
+        "stall": 1
+      }
+    }
+  ]
+}

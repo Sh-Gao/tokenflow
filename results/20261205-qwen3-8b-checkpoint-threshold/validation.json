@@ -1,0 +1,19 @@
+{
+  "suite": "20261205-021801-644546_paper-complete-qwen3-8b-checkpoint-threshold",
+  "revision": "4868f7d512044fb0694b9c0321eb7b7c459bfc63",
+  "model": "Qwen3-8B",
+  "input_sha256": "3727bccfffd6d15f37760128633c6cf31aa2759e7e23e02ca5dced5108b0646f",
+  "measurements": 18,
+  "requests": 1080,
+  "tokens": 2129616,
+  "failed": 0,
+  "normalized_commands": 1,
+  "pairs": 12,
+  "confirm_suite": "20261205-024603-730090_paper-complete-qwen3-8b-checkpoint-threshold",
+  "confirm_measurements": 6,
+  "confirm_requests": 360,
+  "confirm_tokens": 709872,
+  "confirm_failed": 0,
+  "matched_512_vs_16": 6,
+  "matched_512_vs_off": 3
+}

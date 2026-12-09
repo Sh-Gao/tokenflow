@@ -1,0 +1,5 @@
+suite,model,method,case,gpu,round,slice_exhaustions,schedules,working_set_admissions,proactive_preemptions,checkpoint_steps,write_reorders,timed_write_windows,write_window_overruns,write_window_overrun_s,checkpoint_tokens,prefill_partitions,safe_admission_blocks,local_swaps,unpressured_slices,working_set_removals,queue_head_changes,write_submissions,write_tokens,partial_write_submissions,forced_write_submissions
+20261202-233732-741651_paper-complete-qwen3-8b-recompute,Qwen3-8B,full,replay,3,r0,0,18,18,5,572,455,231,0,0,3936,2,1,8,6,3,1,231,10736,2,0
+20261202-233732-741651_paper-complete-qwen3-8b-recompute,Qwen3-8B,no-prefill-partition,replay,7,r0,0,18,18,5,569,457,219,0,0,3920,,1,8,6,3,1,219,10736,2,0
+20261202-233732-741651_paper-complete-qwen3-8b-recompute,Qwen3-8B,full,replay,7,r1,0,19,18,5,559,462,203,1,0.013499008178710938,4352,3,2,4,6,3,1,203,10736,2,0
+20261202-233732-741651_paper-complete-qwen3-8b-recompute,Qwen3-8B,no-prefill-partition,replay,3,r1,0,19,18,5,556,370,196,0,0,4320,,2,4,6,3,0,196,10736,2,0

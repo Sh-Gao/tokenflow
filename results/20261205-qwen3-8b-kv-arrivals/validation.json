@@ -1,0 +1,48 @@
+{
+  "manifest": [
+    {
+      "suite": "20261205-005458-129714_kv-arrivals-qwen3-8b-formal",
+      "kv": 8192,
+      "revision": "4868f7d512044fb0694b9c0321eb7b7c459bfc63",
+      "model_revision": "b968826d9c46dd6066d109eabc6255188de91218",
+      "inputs": {
+        "long": "ac0191673f477c516842d3e4167e7e1cad04421e071ee4bde9705ab4c90aacf9",
+        "waves": "a25ff2d4fb9ca39998ea0bffdac607f986cfee09a2ec3d9beccede7e274340c5",
+        "spaced": "54809dcf1ba423c25f23c6fd8f316edb091c419982181c00722c7399d4cf66f6",
+        "burst": "05f28f9552cecda10598b7eeaaca3d7acc35c15cdb70be0c7ee7cb83d8620f57"
+      },
+      "patch": "a17d6e6416d4281c0f05aaf202f268ff2d32dcd42c4ac130b62f8de1353c58fb"
+    },
+    {
+      "suite": "20261205-005459-131725_kv-arrivals-qwen3-8b-formal",
+      "kv": 16384,
+      "revision": "4868f7d512044fb0694b9c0321eb7b7c459bfc63",
+      "model_revision": "b968826d9c46dd6066d109eabc6255188de91218",
+      "inputs": {
+        "long": "ac0191673f477c516842d3e4167e7e1cad04421e071ee4bde9705ab4c90aacf9",
+        "waves": "a25ff2d4fb9ca39998ea0bffdac607f986cfee09a2ec3d9beccede7e274340c5",
+        "spaced": "54809dcf1ba423c25f23c6fd8f316edb091c419982181c00722c7399d4cf66f6",
+        "burst": "05f28f9552cecda10598b7eeaaca3d7acc35c15cdb70be0c7ee7cb83d8620f57"
+      },
+      "patch": "a17d6e6416d4281c0f05aaf202f268ff2d32dcd42c4ac130b62f8de1353c58fb"
+    },
+    {
+      "suite": "20261205-005500-134234_kv-arrivals-qwen3-8b-formal",
+      "kv": 32768,
+      "revision": "4868f7d512044fb0694b9c0321eb7b7c459bfc63",
+      "model_revision": "b968826d9c46dd6066d109eabc6255188de91218",
+      "inputs": {
+        "long": "ac0191673f477c516842d3e4167e7e1cad04421e071ee4bde9705ab4c90aacf9",
+        "waves": "a25ff2d4fb9ca39998ea0bffdac607f986cfee09a2ec3d9beccede7e274340c5",
+        "spaced": "54809dcf1ba423c25f23c6fd8f316edb091c419982181c00722c7399d4cf66f6",
+        "burst": "05f28f9552cecda10598b7eeaaca3d7acc35c15cdb70be0c7ee7cb83d8620f57"
+      },
+      "patch": "a17d6e6416d4281c0f05aaf202f268ff2d32dcd42c4ac130b62f8de1353c58fb"
+    }
+  ],
+  "runs": 96,
+  "requests": 1536,
+  "tokens": 1966080,
+  "failed": 0,
+  "pairs": 96
+}

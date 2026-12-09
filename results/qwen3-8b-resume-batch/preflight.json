@@ -1,0 +1,34 @@
+{
+  "full": {
+    "limit": 1,
+    "matched": true,
+    "num_tokens": 512,
+    "rotation_preemptions": 20,
+    "segments": 51,
+    "submissions": 51
+  },
+  "resume-2": {
+    "limit": 2,
+    "matched": true,
+    "num_tokens": 512,
+    "rotation_preemptions": 19,
+    "segments": 48,
+    "submissions": 48
+  },
+  "resume-4": {
+    "limit": 4,
+    "matched": true,
+    "num_tokens": 512,
+    "rotation_preemptions": 19,
+    "segments": 48,
+    "submissions": 48
+  },
+  "resume-8": {
+    "limit": 8,
+    "matched": true,
+    "num_tokens": 512,
+    "rotation_preemptions": 20,
+    "segments": 49,
+    "submissions": 49
+  }
+}
