@@ -1,0 +1,38 @@
+[
+  {
+    "gpu": 5,
+    "case": "burst60",
+    "arm": "core-after-p0+overlap",
+    "requests": 60,
+    "duration_s": 398.92,
+    "raw_tps": 304.68,
+    "effective_tps": 123.55,
+    "mean_ttft_s": 156.87,
+    "p99_ttft_s": 331.77,
+    "mean_stall_s": 0.301,
+    "p95_stall_s": 2.11,
+    "max_single_stall_s": 3.45,
+    "stall_gt_1s": 5,
+    "single_gt_10s": 0,
+    "ttft_plus_stall_s": 157.17,
+    "retractions": 53
+  },
+  {
+    "gpu": 6,
+    "case": "poisson4",
+    "arm": "core-after-p0+overlap",
+    "requests": 60,
+    "duration_s": 404.71,
+    "raw_tps": 292.33,
+    "effective_tps": 116.18,
+    "mean_ttft_s": 147.46,
+    "p99_ttft_s": 332.06,
+    "mean_stall_s": 0.203,
+    "p95_stall_s": 1.9,
+    "max_single_stall_s": 2.96,
+    "stall_gt_1s": 4,
+    "single_gt_10s": 0,
+    "ttft_plus_stall_s": 147.66,
+    "retractions": 43
+  }
+]

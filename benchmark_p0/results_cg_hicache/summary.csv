@@ -1,0 +1,7 @@
+gpu,case,arm,requests,duration_s,raw_tps,effective_tps,mean_ttft_s,p99_ttft_s,mean_stall_s,p95_stall_s,max_single_stall_s,stall_gt_1s,single_gt_10s,ttft_plus_stall_s,retractions
+5,burst60,native-hicache,60,591.11,205.62,67.72,251.83,519.67,0.018,0.17,0.54,0,0,251.85,0
+5,burst60,core-before-p0,60,441.76,275.14,214.67,141.17,374.34,14.992,59.16,66.63,23,21,156.16,496
+5,burst60,core-after-p0,60,496.07,245.01,220.15,171.73,386.31,39.784,69.29,12.43,45,17,211.52,595
+6,poisson4,native-hicache,60,567.9,208.33,67.39,244.6,492.35,0.002,0.0,0.08,0,0,244.6,0
+6,poisson4,core-before-p0,60,398.89,296.6,229.21,128.57,308.72,13.749,53.57,63.21,24,22,142.32,462
+6,poisson4,core-after-p0,60,434.02,272.6,245.84,144.12,319.2,26.703,55.42,7.79,45,0,170.83,553

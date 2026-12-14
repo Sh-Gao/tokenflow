@@ -285,5 +285,8 @@ artifacts/
 # Internal, non-published docs
 internal-docs/
 
-# Local P0/P1 benchmark outputs
-benchmark_p0/results_*
+# Local P0/P1/P2 benchmark raw logs (track lightweight summary.json / summary.csv)
+benchmark_p0/results_*/*
+!benchmark_p0/results_*/summary.json
+!benchmark_p0/results_*/summary.csv
+benchmark_p0/workloads_sweep/
